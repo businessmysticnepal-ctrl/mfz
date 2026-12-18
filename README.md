@@ -1,19 +1,22 @@
-# Mission from Zero — Control Panel (Zero-Exposure Proxy Build)
+# Mission from Zero — Hardened Control Panel
 
-This build hides your n8n backend URL **and** eliminates browser CORS errors by routing requests through a server-side proxy (`/api/mfz`).
+Zero-secret Control Panel frontend (`index.html`) paired with a hardened Vercel serverless proxy (`api/mfz.js`) and strict HTTP security headers (`vercel.json`).
 
-## Security Guarantees
-- **Zero API keys, tokens, passwords, or n8n URLs** exist in GitHub or in the browser.
-- **Clean Login Screen** — no Server Connection box or backend URL exposed to visitors.
-- **Same-Origin Proxy (`/api/mfz`)** — your browser only calls `/api/mfz` on your own domain; Vercel forwards requests server-to-server to your private `N8N_WEBHOOK_URL`.
+## Repository Structure
+- `index.html` — Clean, auditable Control Panel UI (zero secrets, zero localStorage JWTs).
+- `api/mfz.js` — Hardened CommonJS proxy (`/api/mfz`) enforcing `HttpOnly` session cookies, CSRF origin verification, per-IP sliding-window rate limits, SSRF host allow-listing, payload size caps, fail-closed error handling, and PII-redacted JSON audit logs.
+- `vercel.json` — Production HTTP security headers (HSTS, CSP, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, COOP, CORP, `X-Frame-Options: DENY`, and `Cache-Control: no-store` on `/api/*`).
+- `.gitignore` — Prevents `.env` or local secrets from ever being committed.
 
-## Deploy in 2 Minutes (Free on Vercel)
-1. Push `index.html`, `api/mfz.js`, `vercel.json`, `.gitignore`, and `README.md` to your **Private** GitHub repository.
-2. Go to [vercel.com](https://vercel.com), click **Add New → Project**, and import your GitHub repo.
-3. Under **Environment Variables**, add:
-   - **Name:** `N8N_WEBHOOK_URL`
-   - **Value:** `https://your-n8n-instance.app.n8n.cloud/webhook/mfz-admin-api`
-4. Click **Deploy**. Open your Vercel URL and sign in directly—no URL setup needed in the browser.
+## Deploy on Vercel
+1. Push **only** the contents of `control_panel.mfz` (`index.html`, `api/mfz.js`, `vercel.json`, `.gitignore`, `README.md`) to your GitHub repository. Never commit `.env`.
+2. In Vercel **Settings → Environment Variables**, click **Upload .env file** and upload your private `.env` (stored outside this folder in Google Drive) as a **Secret**:
+   ```env
+   N8N_WEBHOOK_URL=https://mystic11.app.n8n.cloud/webhook/mfz-admin-api
+   ```
+3. Click **Save**, then trigger a **Redeploy** from the Deployments tab.
+4. Open your Vercel URL and sign in with your Super Admin credentials.
 
-## Migrating n8n Servers Later
-Just update the single `N8N_WEBHOOK_URL` environment variable in Vercel and redeploy—zero code changes required.
+## Optional Vercel Environment Variables
+- `ALLOWED_ORIGINS` — Comma-separated extra allowed origins if you use a custom domain alongside `.vercel.app`.
+- `ALLOWED_N8N_HOSTS` — Comma-separated custom n8n hostnames if you ever self-host n8n outside `*.app.n8n.cloud`.
