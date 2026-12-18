@@ -215,7 +215,7 @@ module.exports = async (req, res) => {
     return;
   }
 
-  const maxBytes = action === 'video_to_news' ? MAX_MEDIA_BYTES : MAX_NORMAL_BYTES;
+  const maxBytes = ['video_to_news', 'custom_post', 'admin_queue_save', 'design_library_save'].includes(action) ? MAX_MEDIA_BYTES : MAX_NORMAL_BYTES;
   if (rawSize > maxBytes) {
     auditLog({ requestId, event: 'payload_too_large', action, ipHash, status: 413 });
     res.status(413).json({ ok: false, error: 'Request payload too large', requestId });

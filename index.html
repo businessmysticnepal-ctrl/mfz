@@ -186,6 +186,8 @@
       { key: 'series_manage', label: 'Manage Post Series, Slides, Errors & Objectives', group: 'Editorial' },
       { key: 'pages_manage', label: 'Manage Multi-Page Network & Per-Page API Keys', group: 'Multi-Page' },
       { key: 'ai_architect', label: 'NVIDIA Nemotron AI Workflow Architect', group: 'AI Command' },
+      { key: 'audit_ai_execute', label: 'Execute Strategy Audits with NVIDIA Nemotron AI', group: 'AI Command' },
+      { key: 'manage_metro_audit', label: 'Weekly Metropolitan City & Ministry Audits (Sunday)', group: 'Editorial' },
       { key: 'manage_api_keys', label: 'Manage Central API Keys Vault', group: 'Security' },
       { key: 'manage_users', label: 'Add / Edit / Delete Users', group: 'CEO Command' },
       { key: 'assign_tasks', label: 'Assign Granular Tasks to Any Role', group: 'CEO Command' },
@@ -210,10 +212,13 @@
       { id: 'posts', label: 'Published Posts & Editor', icon: 'images', task: 'view_posts_archive', altTask: 'train_n8n' },
       { id: 'edit_post', label: 'Edit Post', icon: 'square-pen', task: 'view_posts_archive', altTask: 'delete_ig_posts' },
       { id: 'series', label: 'Posts & Series Playbook', icon: 'layers', task: 'series_manage', altTask: 'manage_gov_audit' },
+      { id: 'metro_audit', label: 'Metro City Audits', icon: 'building-2', task: 'manage_metro_audit', altTask: 'manage_gov_audit' },
       { id: 'composer', label: 'Custom / Admin Post', icon: 'send', task: 'create_custom_post' },
+      { id: 'admin_queue', label: 'Admin Post Queue', icon: 'clock', task: 'create_custom_post' },
       { id: 'architect', label: 'Nemotron AI Architect', icon: 'sparkles', task: 'ai_architect' },
       { id: 'pages', label: 'Multi-Page & Keys', icon: 'globe', task: 'pages_manage', altTask: 'manage_api_keys' },
       { id: 'vault', label: 'API Keys Vault', icon: 'key-round', task: 'manage_api_keys' },
+      { id: 'design_center', label: 'Design Control Center', icon: 'layout-template', task: 'edit_design' },
       { id: 'design', label: 'Design Studio', icon: 'palette', task: 'edit_design' },
       { id: 'train', label: 'Train n8n Studio', icon: 'crosshair', task: 'train_n8n' },
       { id: 'users', label: 'CEO Users & Tasks', icon: 'shield-check', task: 'manage_users', altTask: 'assign_tasks' },
@@ -274,7 +279,7 @@
           mistakes_not_to_repeat: 'Strict TODAY NPT date lock only; if a ministry has no public task today, use the legally-safe blunt label: "This ministry has not announced any task publicly today — accountability update missing."',
           key_objectives: 'Audit all 22 federal ministries strictly for today with sharp, engaging civic accountability.',
           target_page_id: 'page_mfz_main',
-          schedule_note: 'Daily 8:00 PM NPT',
+          schedule_note: 'Mon–Fri 8:00 PM NPT (Off Sat & Sun)',
           meme_enabled: false,
           enabled: true
         },
@@ -287,7 +292,20 @@
           mistakes_not_to_repeat: 'Strict TODAY NPT only; zero partisan bias; equal evidentiary standard across all parties.',
           key_objectives: 'Track same-day party announcements, parliamentary votes, and accountability gaps.',
           target_page_id: 'page_mfz_main',
-          schedule_note: 'Daily 8:30 PM NPT',
+          schedule_note: 'Mon–Fri 8:30 PM NPT (Off Sat & Sun)',
+          meme_enabled: false,
+          enabled: true
+        },
+        {
+          id: 'ser_metro_weekly_audit',
+          name: 'Metropolitan City Weekly Audit (6 Cities)',
+          category_key: 'METRO_WEEKLY_AUDIT',
+          max_slides: 8,
+          past_errors: 'New Sunday series — replaces weekend Gov/Party daily audits when government offices are closed.',
+          mistakes_not_to_repeat: '1 dedicated post per metropolitan city (Kathmandu, Lalitpur, Pokhara, Bharatpur, Biratnagar, Birgunj). Never fabricate resolved counts — cite Gunaso/Hello Sarkar or official municipal records.',
+          key_objectives: 'Every Sunday publish 6 separate metropolitan city audits covering: (1) Active city issues, (2) How many resolved, (3) Ministry announcements, (4) Weekly ministry activity wrap-up.',
+          target_page_id: 'page_mfz_main',
+          schedule_note: 'Sunday 10:00 AM–5:30 PM NPT (1 Post/City)',
           meme_enabled: false,
           enabled: true
         },
@@ -547,6 +565,52 @@
       if (user.role === 'super_admin') return true;
       if (taskKey === 'view_dashboard') return true;
       return Array.isArray(user.tasks) && user.tasks.includes(taskKey);
+    }
+
+    function getAllSeriesChoices() {
+      const seen = new Set();
+      const out = [];
+      (state.series || []).forEach(s => {
+        const k = String(s.category_key || '').trim();
+        if (k && !seen.has(k)) {
+          seen.add(k);
+          out.push({ key: k, label: s.name || k });
+        }
+      });
+      [
+        { key: 'INITIATIVES', label: 'Special Initiatives' },
+        { key: 'GOV_DAILY_AUDIT', label: 'Government Daily Audit' },
+        { key: 'PARTY_DAILY_AUDIT', label: 'Party Daily Audit' },
+        { key: 'METRO_WEEKLY_AUDIT', label: 'Metro City Weekly Audit' },
+        { key: 'BREAKING_NEWS', label: 'Breaking News + Memes' },
+        { key: 'NEPAL_NEWS', label: 'Nepal News' },
+        { key: 'WORLD_NEWS', label: 'World News' }
+      ].forEach(d => {
+        if (!seen.has(d.key)) { seen.add(d.key); out.push(d); }
+      });
+      return out;
+    }
+
+    function userAllowedPages(user) {
+      if (!user || user.role === 'super_admin') return ['*'];
+      return (Array.isArray(user.allowed_pages) && user.allowed_pages.length) ? user.allowed_pages : ['*'];
+    }
+
+    function userAllowedSeries(user) {
+      if (!user || user.role === 'super_admin') return ['*'];
+      return (Array.isArray(user.allowed_series) && user.allowed_series.length) ? user.allowed_series : ['*'];
+    }
+
+    function userCanAccessPage(user, pageId) {
+      const allowed = userAllowedPages(user);
+      return allowed.includes('*') || allowed.includes(pageId);
+    }
+
+    function userCanAccessSeries(user, seriesKey) {
+      const allowed = userAllowedSeries(user);
+      if (allowed.includes('*')) return true;
+      const norm = String(seriesKey || '').trim().toUpperCase();
+      return allowed.some(k => String(k || '').trim().toUpperCase() === norm);
     }
 
     function addLocalAudit(actor, action, detail) {
@@ -1242,8 +1306,11 @@
         edit_post: ['Edit Post', 'Edit caption, tags, collaborators, image, alt text, location, and comments — or delete/republish any Instagram post.'],
         series: ['Posts & Series Playbook', 'Configure Initiatives, Government Daily Audit, Party Daily Audit, Breaking + Meme Slides, or add new series.'],
         composer: ['Custom / Admin Post Composer', 'Source-only auto-fetch, auto-fill empty fields, strict direct image links, and IG profile link tagging.'],
+        admin_queue: ['Admin Post Queue & Live Scheduler', 'See every custom/admin post you added, which post goes next, exact scheduled times (NPT), and publish any post live right now.'],
+        metro_audit: ['Weekly Metropolitan City & Ministry Audits', 'Sunday 6-City Audit System (1 post per Metropolitan City): city issues, resolved counts, ministry announcements & weekly ministry wrap-up. Gov & Party Daily Audits paused Sat & Sun.'],
         architect: ['NVIDIA Nemotron AI Workflow Architect', 'Issue plain-English commands to generate new post series, rules, and n8n node blueprints live.'],
         pages: ['Multi-Page Network & Per-Page API Keys', 'Manage multiple pages, custom brand themes, and dedicated per-page API keys from one command room.'],
+        design_center: ['Design Control Center & Canva PDF Hub', 'Manage every post design in editable form, upload Canva PDF exports as live design sources, define what each design is for, and sync directly with Posts & Series Playbook.'],
         vault: ['Central API Keys Vault', 'Single Source of Truth — update any key once to sync across all workflow nodes immediately.'],
         users: ['CEO Users & Task Matrix', 'Founder-controlled access: even Admins get ZERO implicit permissions until explicitly granted.'],
         design: ['Live Design Studio', 'Adjust brand colors, typography, logo placement, and safe zones with real-time 4:5 preview.'],
@@ -1262,11 +1329,14 @@
       else if (state.activeTab === 'posts') renderPostsArchive(root);
       else if (state.activeTab === 'edit_post') renderEditPostPage(root);
       else if (state.activeTab === 'series') renderSeriesPlaybook(root);
+      else if (state.activeTab === 'metro_audit') renderMetroAudits(root);
       else if (state.activeTab === 'composer') renderComposer(root);
+      else if (state.activeTab === 'admin_queue') renderAdminQueue(root);
       else if (state.activeTab === 'architect') renderAiArchitect(root);
       else if (state.activeTab === 'pages') renderPagesManager(root);
       else if (state.activeTab === 'vault') renderVault(root);
       else if (state.activeTab === 'users') renderUsers(root);
+      else if (state.activeTab === 'design_center') renderDesignCenter(root);
       else if (state.activeTab === 'design') renderDesign(root);
       else if (state.activeTab === 'train') renderTrain(root);
       else if (state.activeTab === 'logs') renderLogs(root);
@@ -1606,9 +1676,14 @@
             <strong class="text-white">CEO Granular Access Control:</strong> Assign any role (<span class="text-orange-300">Super Admin</span>, <span class="text-purple-300">Admin</span>, <span class="text-blue-300">Manager</span>, <span class="text-cyan-300">Editor</span>, <span class="text-emerald-300">Poster</span>, <span class="text-amber-300">Analyst</span>, <span class="text-gray-300">Viewer</span>), click <strong>All</strong> to grant every task at once, or toggle individual task access buttons below.
           </div>
           ${canManageUsers ? `
-            <button id="btn-add-user" type="button" class="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-xl accent-bg hover:bg-orange-600 text-xs font-semibold text-white">
-              <i data-lucide="user-plus" class="w-4 h-4"></i> Add Team Member
-            </button>
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+              <button id="btn-add-init-collab" type="button" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">
+                <i data-lucide="sparkles" class="w-4 h-4"></i> + Special Initiatives Admin (MFZ)
+              </button>
+              <button id="btn-add-user" type="button" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl accent-bg hover:bg-orange-600 text-xs font-semibold text-white">
+                <i data-lucide="user-plus" class="w-4 h-4"></i> Add Team Member
+              </button>
+            </div>
           ` : ''}
         </div>
 
@@ -1643,6 +1718,9 @@
             const uTasks = Array.isArray(u.tasks) ? u.tasks : [];
             const uPages = isSuper ? ['*'] : (Array.isArray(u.allowed_pages) && u.allowed_pages.length ? u.allowed_pages : ['*']);
             const hasAllPages = isSuper || uPages.includes('*') || (state.pages || []).every(pg => uPages.includes(pg.id));
+            const allSeriesChoices = getAllSeriesChoices();
+            const uSeries = isSuper ? ['*'] : (Array.isArray(u.allowed_series) && u.allowed_series.length ? u.allowed_series : ['*']);
+            const hasAllSeries = isSuper || uSeries.includes('*') || allSeriesChoices.every(s => uSeries.includes(s.key));
             const hasAll = isSuper || ALL_TASKS.every(t => uTasks.includes(t.key));
             return `
               <div class="glass rounded-2xl p-5">
@@ -1697,6 +1775,36 @@
                           <span>${canPg ? '✓' : '+'}</span>
                           <span>${esc(pg.name)}</span>
                           <span class="text-[9px] opacity-70">${esc(pg.handle || '')}</span>
+                        </button>
+                      `;
+                    }).join('')}
+                  </div>
+                </div>
+
+                <!-- Granular Per-Post-Type / Series Access Matrix -->
+                <div class="pt-4 pb-3 border-b border-white/10">
+                  <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                    <div>
+                      <div class="text-[11px] font-semibold uppercase tracking-wider text-emerald-300">Post-Type / Series Access for @${esc(u.username)}</div>
+                      <div class="text-[10px] text-gray-400">Restrict this user to specific post types only (e.g. Special Initiatives only) — they will only see &amp; post to selected series.</div>
+                    </div>
+                    ${canManageUsers && !isSuper ? `
+                      <button type="button" data-grant-all-series="${esc(u.id)}" class="btn-grant-all-series px-2.5 py-1 rounded-lg text-[10px] font-bold transition ${hasAllSeries ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-500/40' : 'bg-white/5 hover:bg-emerald-500/25 text-gray-300 border border-white/10'}">
+                        ${hasAllSeries ? '✓ All Post Types' : 'All Post Types'}
+                      </button>
+                    ` : ''}
+                  </div>
+                  <div class="flex flex-wrap gap-2">
+                    ${allSeriesChoices.map(sc => {
+                      const canSer = isSuper || uSeries.includes('*') || uSeries.includes(sc.key);
+                      const dis = isSuper || !canManageUsers;
+                      return `
+                        <button type="button" class="series-access-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition ${
+                          canSer ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200 hover:bg-red-500/20 hover:text-red-200' : 'bg-black/35 border-white/10 text-gray-400 hover:border-emerald-500/40 hover:text-white'
+                        } ${dis ? 'opacity-60 pointer-events-none' : ''}" data-uid="${esc(u.id)}" data-series-key="${esc(sc.key)}" ${dis ? 'disabled' : ''}>
+                          <span>${canSer ? '✓' : '+'}</span>
+                          <span>${esc(sc.label)}</span>
+                          <span class="text-[9px] font-mono opacity-65">${esc(sc.key)}</span>
                         </button>
                       `;
                     }).join('')}
@@ -1791,11 +1899,51 @@
           const u = state.users.find(x => x.id === uid);
           if (!u) return;
           u.allowed_pages = ['*'];
-          await apiCall('user_save', { username: u.username, display_name: u.displayName, displayName: u.displayName, email: u.email, role: u.role, permissions: u.tasks, tasks: u.tasks, allowed_pages: u.allowed_pages });
+          await apiCall('user_save', { username: u.username, display_name: u.displayName, displayName: u.displayName, email: u.email, role: u.role, permissions: u.tasks, tasks: u.tasks, allowed_pages: u.allowed_pages, allowed_series: u.allowed_series || ['*'] });
           saveState();
           renderUsers(root);
           if (window.lucide) lucide.createIcons();
           showToast(`Granted ALL pages to @${u.username}`);
+        });
+      });
+
+      // Per-series / post-type access toggle buttons
+      root.querySelectorAll('.series-access-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const uid = btn.getAttribute('data-uid');
+          const sKey = btn.getAttribute('data-series-key');
+          const u = state.users.find(x => x.id === uid);
+          if (!u) return;
+          const allKeys = getAllSeriesChoices().map(s => s.key);
+          let curr = Array.isArray(u.allowed_series) && u.allowed_series.length ? [...u.allowed_series] : ['*'];
+          if (curr.includes('*')) curr = [...allKeys];
+          if (curr.includes(sKey)) {
+            if (curr.length <= 1) return showToast('Keep at least 1 allowed post type for this user.', 'error');
+            curr = curr.filter(x => x !== sKey);
+          } else {
+            curr.push(sKey);
+          }
+          u.allowed_series = curr;
+          await apiCall('user_save', { username: u.username, display_name: u.displayName, displayName: u.displayName, email: u.email, role: u.role, permissions: u.tasks, tasks: u.tasks, allowed_pages: u.allowed_pages || ['*'], allowed_series: u.allowed_series });
+          addLocalAudit(currentUser.username, 'SERIES_ACCESS_UPDATED', `@${u.username}: ${u.allowed_series.join(', ')}`);
+          saveState();
+          renderUsers(root);
+          if (window.lucide) lucide.createIcons();
+          showToast(`Updated post-type access for @${u.username}: ${u.allowed_series.join(', ')}`);
+        });
+      });
+
+      root.querySelectorAll('.btn-grant-all-series').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const uid = btn.getAttribute('data-grant-all-series');
+          const u = state.users.find(x => x.id === uid);
+          if (!u) return;
+          u.allowed_series = ['*'];
+          await apiCall('user_save', { username: u.username, display_name: u.displayName, displayName: u.displayName, email: u.email, role: u.role, permissions: u.tasks, tasks: u.tasks, allowed_pages: u.allowed_pages || ['*'], allowed_series: u.allowed_series });
+          saveState();
+          renderUsers(root);
+          if (window.lucide) lucide.createIcons();
+          showToast(`Granted ALL post types to @${u.username}`);
         });
       });
 
@@ -1994,7 +2142,8 @@
                 active: newActive,
                 permissions: newRole === 'super_admin' ? ALL_TASKS.map(t => t.key) : target.tasks,
                 tasks: newRole === 'super_admin' ? ALL_TASKS.map(t => t.key) : target.tasks,
-                allowed_pages: target.allowed_pages || ['*']
+                allowed_pages: target.allowed_pages || ['*'],
+                allowed_series: target.allowed_series || ['*']
               };
               if (newPassword) payload.password = newPassword;
               const res = await apiCall('user_save', payload);
@@ -2052,11 +2201,17 @@
         });
       });
 
-      // Add User Modal (with All 7 Roles + Per-Task Access + "All" Button)
-      const addBtn = document.getElementById('btn-add-user');
-      if (addBtn) {
-        addBtn.addEventListener('click', () => {
-          const selectedNewTasks = new Set(['view_dashboard']);
+      // Add User Modal (with Page Scope + Post-Type/Series Scope + All Roles + Per-Task Access)
+      const openAddUserModal = (preset) => {
+          const isInitPreset = preset === 'initiatives_collab';
+          const selectedNewTasks = new Set(isInitPreset
+            ? ['view_dashboard', 'create_custom_post', 'manage_initiatives', 'view_posts_archive']
+            : ['view_dashboard']);
+          const defaultPages = isInitPreset ? ['page_mfz_main'] : (state.pages || []).map(p => p.id);
+          const selectedNewPages = new Set(defaultPages.length ? defaultPages : ['page_mfz_main']);
+          const allSeriesList = getAllSeriesChoices();
+          const selectedNewSeries = new Set(isInitPreset ? ['INITIATIVES'] : allSeriesList.map(s => s.key));
+          const defaultRole = isInitPreset ? 'admin' : 'poster';
           openModal(`
             <div class="flex items-center justify-between mb-4">
               <h3 class="text-base font-bold text-white">Add Team Member</h3>
@@ -2077,7 +2232,7 @@
                 <div>
                   <label class="block text-xs text-gray-300 mb-1">Role (All Roles)</label>
                   <select id="nu-role" class="w-full bg-[#11141e] border border-white/10 rounded-xl px-3 py-2 text-xs text-white">
-                    ${ALL_ROLES.map(r => `<option value="${r.value}" ${r.value === 'poster' ? 'selected' : ''}>${r.label}</option>`).join('')}
+                    ${ALL_ROLES.map(r => `<option value="${r.value}" ${r.value === defaultRole ? 'selected' : ''}>${r.label}</option>`).join('')}
                   </select>
                 </div>
                 <div>
@@ -2088,6 +2243,21 @@
               <div>
                 <label class="block text-xs text-gray-300 mb-1">Domain Email (optional)</label>
                 <input id="nu-email" type="email" class="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white" placeholder="priya@yourdomain.com" />
+              </div>
+              ${isInitPreset ? `
+                <div class="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/35 text-[11px] text-emerald-200">
+                  <strong>Special Initiatives Project Admin Preset:</strong> Pre-locked to <strong>Mission from Zero (Main)</strong> and <strong>Special Initiatives (INITIATIVES)</strong> posts only, with Admin publishing &amp; queue controls.
+                </div>
+              ` : ''}
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div class="p-3 rounded-xl bg-black/30 border border-sky-500/25 space-y-2">
+                  <div class="text-[11px] font-semibold text-sky-300">Allowed Page(s)</div>
+                  <div id="nu-pages-grid" class="flex flex-wrap gap-1.5"></div>
+                </div>
+                <div class="p-3 rounded-xl bg-black/30 border border-emerald-500/25 space-y-2">
+                  <div class="text-[11px] font-semibold text-emerald-300">Allowed Post Types / Series</div>
+                  <div id="nu-series-grid" class="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto"></div>
+                </div>
               </div>
               <div class="p-3 rounded-xl bg-black/30 border border-white/10 space-y-2">
                 <div class="flex items-center justify-between">
@@ -2119,6 +2289,35 @@
               paintModalTasks();
             }));
           };
+          const paintModalScopes = () => {
+            const pgGrid = document.getElementById('nu-pages-grid');
+            if (pgGrid) {
+              pgGrid.innerHTML = (state.pages || []).map(pg => {
+                const on = selectedNewPages.has(pg.id);
+                return `<button type="button" data-npage="${esc(pg.id)}" class="nu-page-btn px-2 py-1 rounded-lg text-[10px] font-semibold border transition ${on ? 'bg-sky-500/20 border-sky-500/40 text-sky-200' : 'bg-white/5 border-white/10 text-gray-400'}">${on ? '✓ ' : '+ '}${esc(pg.name)}</button>`;
+              }).join('');
+              pgGrid.querySelectorAll('.nu-page-btn').forEach(b => b.addEventListener('click', () => {
+                const pid = b.getAttribute('data-npage');
+                if (selectedNewPages.has(pid)) { if (selectedNewPages.size > 1) selectedNewPages.delete(pid); }
+                else selectedNewPages.add(pid);
+                paintModalScopes();
+              }));
+            }
+            const srGrid = document.getElementById('nu-series-grid');
+            if (srGrid) {
+              srGrid.innerHTML = allSeriesList.map(sc => {
+                const on = selectedNewSeries.has(sc.key);
+                return `<button type="button" data-nseries="${esc(sc.key)}" class="nu-series-btn px-2 py-1 rounded-lg text-[10px] font-semibold border transition ${on ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-200' : 'bg-white/5 border-white/10 text-gray-400'}">${on ? '✓ ' : '+ '}${esc(sc.label)}</button>`;
+              }).join('');
+              srGrid.querySelectorAll('.nu-series-btn').forEach(b => b.addEventListener('click', () => {
+                const sk = b.getAttribute('data-nseries');
+                if (selectedNewSeries.has(sk)) { if (selectedNewSeries.size > 1) selectedNewSeries.delete(sk); }
+                else selectedNewSeries.add(sk);
+                paintModalScopes();
+              }));
+            }
+          };
+          paintModalScopes();
           paintModalTasks();
           document.getElementById('nu-select-all').addEventListener('click', () => { ALL_TASKS.forEach(t => selectedNewTasks.add(t.key)); paintModalTasks(); });
           document.getElementById('nu-clear-all').addEventListener('click', () => { selectedNewTasks.clear(); selectedNewTasks.add('view_dashboard'); paintModalTasks(); });
@@ -2131,6 +2330,9 @@
             }
             const role = document.getElementById('nu-role').value;
             const granted = role === 'super_admin' ? ALL_TASKS.map(t => t.key) : Array.from(selectedNewTasks);
+            const allPgIds = (state.pages || []).map(p => p.id);
+            const allowed_pages = role === 'super_admin' || (allPgIds.length && selectedNewPages.size >= allPgIds.length) ? ['*'] : Array.from(selectedNewPages);
+            const allowed_series = role === 'super_admin' || selectedNewSeries.size >= allSeriesList.length ? ['*'] : Array.from(selectedNewSeries);
             const newUser = {
               id: 'usr_' + Date.now().toString(36),
               username,
@@ -2139,19 +2341,24 @@
               role,
               active: true,
               tasks: granted,
+              allowed_pages,
+              allowed_series,
               createdAt: new Date().toISOString()
             };
             await apiCall('user_save', { ...newUser, display_name: newUser.displayName, permissions: granted, password: document.getElementById('nu-pass').value });
             state.users.push(newUser);
-            addLocalAudit(currentUser.username, 'USER_CREATED', `@${username} (${role}) with ${newUser.tasks.length} task(s)`);
+            addLocalAudit(currentUser.username, 'USER_CREATED', `@${username} (${role}) pages:${allowed_pages.join(',')} series:${allowed_series.join(',')}`);
             saveState();
             closeModal();
             renderUsers(root);
             if (window.lucide) lucide.createIcons();
-            showToast('Created @' + username + ' with ' + granted.length + ' task(s)!');
+            showToast('Created @' + username + ' (' + (allowed_series.includes('*') ? 'All Post Types' : allowed_series.join(', ')) + ')!');
           });
-        });
-      }
+      };
+      const addBtn = document.getElementById('btn-add-user');
+      if (addBtn) addBtn.addEventListener('click', () => openAddUserModal('default'));
+      const addInitBtn = document.getElementById('btn-add-init-collab');
+      if (addInitBtn) addInitBtn.addEventListener('click', () => openAddUserModal('initiatives_collab'));
     }
 
     // =========================================================================
@@ -2504,12 +2711,10 @@
                 <label class="block text-xs text-gray-300 mb-1">Target Page &amp; Post Series</label>
                 <div class="grid grid-cols-2 gap-2">
                   <select id="cp-page" class="w-full bg-[#11141e] border border-white/10 rounded-xl px-2.5 py-2 text-xs text-white">
-                    ${(state.pages || []).map(p => `<option value="${esc(p.id)}" ${p.id === state.activePageId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
+                    ${(state.pages || []).filter(p => userCanAccessPage(currentUser, p.id)).map(p => `<option value="${esc(p.id)}" ${p.id === state.activePageId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
                   </select>
                   <select id="cp-cat" class="w-full bg-[#11141e] border border-white/10 rounded-xl px-2.5 py-2 text-xs text-white">
-                    ${(state.series || []).map(s => `<option value="${esc(s.category_key)}">${esc(s.name)}</option>`).join('')}
-                    <option value="NEPAL_NEWS">NEPAL_NEWS</option>
-                    <option value="WORLD_NEWS">WORLD_NEWS</option>
+                    ${getAllSeriesChoices().filter(sc => userCanAccessSeries(currentUser, sc.key)).map(sc => `<option value="${esc(sc.key)}">${esc(sc.label)}</option>`).join('')}
                   </select>
                 </div>
               </div>
@@ -2523,10 +2728,40 @@
               </div>
             </div>
 
-            <div>
-              <label class="block text-xs text-gray-300 mb-1">Direct Image Link ONLY <span class="text-gray-500">(optional — .jpg, .png, .webp, Cloudinary, Drive lh3; no webpage links)</span></label>
-              <input id="cp-img" type="url" class="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-500" placeholder="https://example.com/photo.jpg" />
-              <div id="cp-img-status" class="mt-1 text-[11px] text-gray-500"></div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs text-gray-300 mb-1">Direct Image Link <span class="text-gray-500">(optional — .jpg, .png, .webp)</span></label>
+                <input id="cp-img" type="url" class="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-500" placeholder="https://example.com/photo.jpg" />
+                <div id="cp-img-status" class="mt-1 text-[11px] text-gray-500"></div>
+              </div>
+              <div>
+                <label class="block text-xs text-gray-300 mb-1">Or Upload Image File <span class="text-gray-500">(auto-hosted via n8n Cloudinary)</span></label>
+                <div class="flex items-center gap-2">
+                  <input id="cp-img-file" type="file" accept="image/jpeg,image/png,image/webp" class="w-full text-[11px] text-gray-300 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-orange-500/20 file:text-orange-300 hover:file:bg-orange-500/30 cursor-pointer" />
+                  <button type="button" id="cp-img-file-clear" class="hidden px-2 py-1 rounded-lg bg-white/10 text-[10px] text-gray-300 hover:bg-red-500/30">Clear</button>
+                </div>
+                <div id="cp-img-file-status" class="mt-1 text-[11px] text-gray-500"></div>
+              </div>
+            </div>
+
+            <div class="p-3.5 rounded-xl bg-indigo-500/5 border border-indigo-500/25 space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <label class="text-xs font-bold text-indigo-300">📄 Feed Source PDF Document <span class="text-gray-400 font-normal">(optional — n8n reads every page + your Topic &amp; syncs to Google Sheets)</span></label>
+                <span id="cp-pdf-badge" class="hidden px-2 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-500/40 text-[10px] font-semibold text-indigo-200"></span>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <div class="flex items-center gap-2">
+                    <input id="cp-pdf-file" type="file" accept="application/pdf,.pdf" class="w-full text-[11px] text-gray-300 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-indigo-500/25 file:text-indigo-200 hover:file:bg-indigo-500/40 cursor-pointer" />
+                    <button type="button" id="cp-pdf-clear" class="hidden px-2 py-1 rounded-lg bg-white/10 text-[10px] text-gray-300 hover:bg-red-500/30">Clear</button>
+                  </div>
+                  <div id="cp-pdf-status" class="mt-1 text-[10px] text-gray-400">Upload a PDF (up to 3 MB) with full facts, report, or brief.</div>
+                </div>
+                <div>
+                  <input id="cp-pdf-url" type="url" class="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-400" placeholder="Or paste public PDF URL (https://.../doc.pdf)" />
+                  <div class="mt-1 text-[10px] text-gray-500">Use a link for larger PDFs; n8n downloads &amp; reads it automatically.</div>
+                </div>
+              </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-white/[0.03] border border-white/10">
@@ -2542,8 +2777,42 @@
               </div>
             </div>
 
-            <button type="submit" class="w-full py-2.5 rounded-xl accent-bg hover:bg-orange-600 text-xs font-semibold text-white">
-              Queue Priority Admin Post → Google Sheets → n8n
+            <div class="p-3.5 rounded-xl bg-white/[0.03] border border-white/10 space-y-2.5">
+              <div class="text-xs font-bold text-white flex items-center justify-between">
+                <span>Publishing Timing</span>
+                <span class="text-[10px] text-orange-300 font-normal">Choose when this post goes live on Instagram</span>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <label class="flex items-center gap-2 p-2.5 rounded-xl border border-white/10 bg-black/40 cursor-pointer hover:border-emerald-500/50">
+                  <input type="radio" name="cp-schedule-mode" value="now" class="accent-emerald-500" />
+                  <div>
+                    <div class="text-xs font-semibold text-emerald-300">⚡ Post Now</div>
+                    <div class="text-[10px] text-gray-400">Publish live immediately</div>
+                  </div>
+                </label>
+                <label class="flex items-center gap-2 p-2.5 rounded-xl border border-orange-500/40 bg-orange-500/10 cursor-pointer hover:border-orange-500">
+                  <input type="radio" name="cp-schedule-mode" value="next" checked class="accent-orange-500" />
+                  <div>
+                    <div class="text-xs font-semibold text-orange-300">📌 Go Next</div>
+                    <div class="text-[10px] text-gray-400">Pin #1 in Admin Queue</div>
+                  </div>
+                </label>
+                <label class="flex items-center gap-2 p-2.5 rounded-xl border border-white/10 bg-black/40 cursor-pointer hover:border-sky-500/50">
+                  <input type="radio" name="cp-schedule-mode" value="scheduled" class="accent-sky-500" />
+                  <div>
+                    <div class="text-xs font-semibold text-sky-300">🕒 Exact Time</div>
+                    <div class="text-[10px] text-gray-400">Pick date &amp; time (NPT)</div>
+                  </div>
+                </label>
+              </div>
+              <div id="cp-schedule-time-wrap" class="hidden pt-1">
+                <label class="block text-[11px] text-gray-300 mb-1">Exact Publish Date &amp; Time (Nepal Time / Local)</label>
+                <input id="cp-scheduled-at" type="datetime-local" class="w-full bg-black/50 border border-sky-500/40 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400" />
+              </div>
+            </div>
+
+            <button id="cp-submit-btn" type="submit" class="w-full py-2.5 rounded-xl accent-bg hover:bg-orange-600 text-xs font-semibold text-white">
+              📌 Pin as "Go Next" in Admin Post Queue
             </button>
           </form>
 
@@ -2700,6 +2969,93 @@
       };
       if (catSel) { catSel.addEventListener('change', applySeriesTags); applySeriesTags(); }
 
+      document.querySelectorAll('input[name="cp-schedule-mode"]').forEach(radio => {
+        radio.addEventListener('change', () => {
+          const val = document.querySelector('input[name="cp-schedule-mode"]:checked')?.value || 'next';
+          const wrap = document.getElementById('cp-schedule-time-wrap');
+          const btn = document.getElementById('cp-submit-btn');
+          if (wrap) wrap.classList.toggle('hidden', val !== 'scheduled');
+          if (btn) {
+            btn.textContent = val === 'now'
+              ? '⚡ Publish Live to Instagram Right Now'
+              : val === 'scheduled'
+                ? '🕒 Schedule Admin Post for Exact Time'
+                : '📌 Pin as "Go Next" in Admin Post Queue';
+          }
+        });
+      });
+      let uploadedImgBase64 = '';
+      let uploadedImgMime = '';
+      let uploadedPdfBase64 = '';
+      let uploadedPdfName = '';
+
+      const imgFileEl = document.getElementById('cp-img-file');
+      const imgFileClear = document.getElementById('cp-img-file-clear');
+      const imgFileStatus = document.getElementById('cp-img-file-status');
+      if (imgFileEl) {
+        imgFileEl.addEventListener('change', (ev) => {
+          const f = ev.target.files && ev.target.files[0];
+          if (!f) { uploadedImgBase64 = ''; uploadedImgMime = ''; return; }
+          if (f.size > 3.2 * 1024 * 1024) {
+            showToast('Image file exceeds 3 MB limit. Compress it or paste a Direct Image Link.', 'error');
+            imgFileEl.value = '';
+            return;
+          }
+          const reader = new FileReader();
+          reader.onload = () => {
+            const resStr = String(reader.result || '');
+            uploadedImgBase64 = resStr.includes(',') ? resStr.split(',')[1] : resStr;
+            uploadedImgMime = f.type || 'image/jpeg';
+            if (imgFileStatus) imgFileStatus.innerHTML = `<span class="text-emerald-400">✓ Ready: ${escHtml(f.name)} (${Math.round(f.size/1024)} KB) — n8n will auto-host to Cloudinary</span>`;
+            if (imgFileClear) imgFileClear.classList.remove('hidden');
+          };
+          reader.readAsDataURL(f);
+        });
+      }
+      if (imgFileClear) {
+        imgFileClear.addEventListener('click', () => {
+          uploadedImgBase64 = ''; uploadedImgMime = '';
+          if (imgFileEl) imgFileEl.value = '';
+          if (imgFileStatus) imgFileStatus.textContent = '';
+          imgFileClear.classList.add('hidden');
+        });
+      }
+
+      const pdfFileEl = document.getElementById('cp-pdf-file');
+      const pdfClear = document.getElementById('cp-pdf-clear');
+      const pdfStatus = document.getElementById('cp-pdf-status');
+      const pdfBadge = document.getElementById('cp-pdf-badge');
+      if (pdfFileEl) {
+        pdfFileEl.addEventListener('change', (ev) => {
+          const f = ev.target.files && ev.target.files[0];
+          if (!f) { uploadedPdfBase64 = ''; uploadedPdfName = ''; return; }
+          if (f.size > 3.2 * 1024 * 1024) {
+            showToast('PDF exceeds 3 MB direct upload limit. Upload it to Google Drive and paste the public PDF link instead.', 'error');
+            pdfFileEl.value = '';
+            return;
+          }
+          const reader = new FileReader();
+          reader.onload = () => {
+            const resStr = String(reader.result || '');
+            uploadedPdfBase64 = resStr.includes(',') ? resStr.split(',')[1] : resStr;
+            uploadedPdfName = f.name || 'document.pdf';
+            if (pdfStatus) pdfStatus.innerHTML = `<span class="text-emerald-400">✓ Loaded: ${escHtml(uploadedPdfName)} (${Math.round(f.size/1024)} KB) — n8n will extract all facts &amp; update Google Sheets</span>`;
+            if (pdfBadge) { pdfBadge.textContent = `PDF Ready (${Math.round(f.size/1024)} KB)`; pdfBadge.classList.remove('hidden'); }
+            if (pdfClear) pdfClear.classList.remove('hidden');
+          };
+          reader.readAsDataURL(f);
+        });
+      }
+      if (pdfClear) {
+        pdfClear.addEventListener('click', () => {
+          uploadedPdfBase64 = ''; uploadedPdfName = '';
+          if (pdfFileEl) pdfFileEl.value = '';
+          if (pdfStatus) pdfStatus.textContent = 'Upload a PDF (up to 3 MB) with full facts, report, or brief.';
+          if (pdfBadge) pdfBadge.classList.add('hidden');
+          pdfClear.classList.add('hidden');
+        });
+      }
+
       document.getElementById('composer-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const sourceUrl = document.getElementById('cp-source-url').value.trim();
@@ -2708,12 +3064,16 @@
         const caption = document.getElementById('cp-caption').value.trim();
         const category = document.getElementById('cp-cat').value;
         const region = document.getElementById('cp-region').value;
+        if (!userCanAccessSeries(currentUser, category)) {
+          return showToast('Access restricted: you are only authorized to publish for ' + userAllowedSeries(currentUser).join(', '), 'error');
+        }
         const imageUrl = document.getElementById('cp-img').value.trim();
+        const pdfUrl = (document.getElementById('cp-pdf-url')?.value || '').trim();
         const tagParsed = parseIgAccountsClient(tagInput.value);
         const collabParsed = parseIgAccountsClient(collabInput.value);
 
-        if (!title && !summary && !sourceUrl) {
-          return showToast('Provide at least a News Source Link, Headline, or Summary.', 'error');
+        if (!title && !summary && !sourceUrl && !uploadedPdfBase64 && !pdfUrl) {
+          return showToast('Provide at least a Topic/Headline, Summary, News Source Link, or Source PDF.', 'error');
         }
         if (imageUrl && !isDirectImageUrlClient(imageUrl)) {
           return showToast('Direct Image Link must be an image URL (.jpg, .png, .webp, etc.) — not a webpage link.', 'error');
@@ -2722,23 +3082,92 @@
         if (!collabParsed.ok) return showToast(collabParsed.error, 'error');
 
         const page_id = document.getElementById('cp-page')?.value || state.activePageId || 'page_mfz_main';
-        const res = await apiCall('custom_post', {
-          page_id, series_key: category, title, summary, caption, category, region, imageUrl, sourceUrl,
-          tagLinks: tagParsed.links, tagHandles: tagParsed.handles,
-          collaborators: collabParsed.handles, collaboratorLinks: collabParsed.links
-        });
-        if (!res.ok) return showToast(res.error || 'Request failed — check server connection.', 'error');
-        const resolvedTitle = (res.post && res.post.title) || title || (`Auto-Fetched from ${sourceUrl}`);
-        state.customQueue.unshift({
-          id: res.queuedId || ('admin-' + Date.now().toString(36)),
-          title: resolvedTitle, category, region,
-          tagLinks: tagParsed.links, tagHandles: tagParsed.handles,
-          collaborators: collabParsed.handles,
-          sender: currentUser.username, status: 'QUEUED', createdAt: new Date().toISOString()
-        });
-        addLocalAudit(currentUser.username, 'CUSTOM_POST_QUEUED', `"${resolvedTitle}" (${category}) Tags:${tagParsed.handles.join(',')} Collab:${collabParsed.handles.join(',')}`);
-        renderComposer(root);
-        showToast('Custom Post queued with Tags & Collaborators and synced to Google Sheets & n8n!');
+        const scheduleMode = document.querySelector('input[name="cp-schedule-mode"]:checked')?.value || 'next';
+        const scheduledAtRaw = document.getElementById('cp-scheduled-at')?.value || '';
+        if (scheduleMode === 'scheduled' && !scheduledAtRaw) {
+          return showToast('Pick an exact date & time for your scheduled post.', 'error');
+        }
+        const scheduledAtIso = scheduledAtRaw ? new Date(scheduledAtRaw).toISOString() : '';
+
+        const submitBtn = document.querySelector('#composer-form button[type="submit"]');
+        const origBtnText = submitBtn ? submitBtn.textContent : '';
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = (uploadedPdfBase64 || pdfUrl)
+            ? '📄 n8n is reading PDF, hosting image & syncing to Sheets...'
+            : 'Syncing post to n8n & Google Sheets...';
+        }
+
+        try {
+          const qRes = await apiCall('admin_queue_save', {
+            page_id, category, headline: title, summary, caption,
+            source_url: sourceUrl, image_url: imageUrl,
+            image_base64: uploadedImgBase64 || undefined,
+            image_mime: uploadedImgMime || undefined,
+            pdf_base64: uploadedPdfBase64 || undefined,
+            pdf_name: uploadedPdfName || undefined,
+            pdf_url: pdfUrl || undefined,
+            tags: tagParsed.handles || [], collaborators: collabParsed.handles || [],
+            schedule_mode: scheduleMode, scheduled_at: scheduledAtIso
+          });
+
+          const resolvedItem = (qRes && qRes.ok && qRes.item) ? qRes.item : null;
+          const finalTitle = (resolvedItem && resolvedItem.headline) || title;
+          const finalSummary = (resolvedItem && resolvedItem.summary) || summary;
+          const finalCaption = (resolvedItem && resolvedItem.caption) || caption;
+          const finalImageUrl = (resolvedItem && resolvedItem.image_url) || imageUrl;
+
+          if (qRes && qRes.ok) {
+            state.adminQueue = Array.isArray(qRes.queue) ? qRes.queue : (state.adminQueue || []);
+            saveState();
+          }
+
+          // Always sync resolved post to Google Sheets Queue via custom_post
+          const res = await apiCall('custom_post', {
+            page_id, series_key: category,
+            title: finalTitle, summary: finalSummary, caption: finalCaption,
+            category, region, imageUrl: finalImageUrl, sourceUrl,
+            image_base64: (!finalImageUrl && uploadedImgBase64) ? uploadedImgBase64 : undefined,
+            image_mime: (!finalImageUrl && uploadedImgMime) ? uploadedImgMime : undefined,
+            pdf_base64: (!resolvedItem && uploadedPdfBase64) ? uploadedPdfBase64 : undefined,
+            pdf_name: uploadedPdfName || (pdfUrl ? 'pdf_link' : undefined),
+            pdf_url: (!resolvedItem && pdfUrl) ? pdfUrl : undefined,
+            tagLinks: tagParsed.links, tagHandles: tagParsed.handles,
+            collaborators: collabParsed.handles, collaboratorLinks: collabParsed.links,
+            schedule_mode: scheduleMode, scheduled_at: scheduledAtIso
+          });
+
+          if (qRes && qRes.ok && scheduleMode === 'now') {
+            if (qRes.published_live) {
+              showToast('⚡ Published live to Instagram & synced to Google Sheets!', 'success');
+            } else {
+              showToast('Queued #1 Next Up & synced to Google Sheets (Live IG note: ' + (qRes.publish_error || 'upload or add an image') + ')', 'error');
+            }
+            state.activeTab = 'admin_queue';
+            renderApp();
+            return;
+          }
+
+          if (!res.ok) return showToast(res.error || 'Request failed — check server connection.', 'error');
+          const resolvedTitle = (res.post && res.post.title) || finalTitle || (`Auto-Fetched from ${sourceUrl || uploadedPdfName || pdfUrl}`);
+          state.customQueue.unshift({
+            id: res.queuedId || ('admin-' + Date.now().toString(36)),
+            title: resolvedTitle, category, region,
+            tagLinks: tagParsed.links, tagHandles: tagParsed.handles,
+            collaborators: collabParsed.handles,
+            sender: currentUser.username, status: 'QUEUED', createdAt: new Date().toISOString()
+          });
+          addLocalAudit(currentUser.username, 'CUSTOM_POST_QUEUED', `"${resolvedTitle}" (${category})${uploadedPdfName ? ' [PDF:' + uploadedPdfName + ']' : ''}`);
+          renderComposer(root);
+          showToast((uploadedPdfBase64 || pdfUrl)
+            ? '📄 PDF read by n8n, post drafted & synced to Google Sheets!'
+            : 'Custom Post queued with Tags & Collaborators and synced to Google Sheets & n8n!');
+        } finally {
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = origBtnText;
+          }
+        }
       });
     }
 
@@ -4734,7 +5163,7 @@
         } else if (res.meta_warning) {
           showStatus(`Saved all post edits to n8n. Live comment toggle note: ${esc(res.meta_warning)}`, false);
         } else {
-          showStatus('Saved all post edits (caption, tags, collaborators, alt text, location & series) to n8n.');
+          showStatus('Saved to n8n & copied caption! Note: Meta API blocks editing captions on already-published IG posts — click Open on IG ↗ to paste & keep likes, or click Republish Live to replace it.', true);
         }
         showToast('Post edits saved!');
       });
@@ -4773,7 +5202,7 @@
           <div class="glass rounded-xl p-3.5 border border-emerald-500/25">
             <div class="text-[10px] uppercase font-bold text-emerald-400">Date Freshness Lock</div>
             <div class="text-xs font-semibold text-white mt-1">Strict TODAY Only (Asia/Kathmandu)</div>
-            <div class="text-[11px] text-gray-400 mt-0.5">Gov &amp; Party Audits reject stale 2-5 day old news automatically.</div>
+            <div class="text-[11px] text-gray-400 mt-0.5">Gov &amp; Party Daily Audits run Mon–Fri only (Off Sat &amp; Sun when offices close). Sunday runs 6 Metropolitan City Audits.</div>
           </div>
           <div class="glass rounded-xl p-3.5 border border-orange-500/25">
             <div class="text-[10px] uppercase font-bold text-orange-400">Accountability Tone</div>
@@ -5350,6 +5779,1092 @@
     // =========================================================================
     let selectedAuditId = null;
 
+    const MFZ_METRO_CITIES = [
+      {
+        id: 'kathmandu',
+        name: 'Kathmandu Metropolitan City',
+        nepali: 'काठमाडौँ महानगरपालिका',
+        province: 'Bagmati Province',
+        wards: 32,
+        tier: 'Tier 1',
+        day: 'Saturday',
+        slot_npt: '10:00',
+        slot_label: 'Saturday 10:00 AM NPT',
+        official_portal: 'https://kathmandu.gov.np/',
+        grievance_portal: 'https://gunaso.kathmandu.gov.np/',
+        grievance_label: 'KMC Live Gunaso Dashboard',
+        news_rss: 'https://news.google.com/rss/search?q=%22Kathmandu+Metropolitan+City%22+OR+%22%E0%A4%95%E0%A4%BE%E0%A4%A0%E0%A4%AE%E0%A4%BE%E0%A4%A1%E0%A5%8C%E0%A4%81+%E0%A4%AE%E0%A4%B9%E0%A4%BE%E0%A4%A8%E0%A4%97%E0%A4%B0%22+when:7d&hl=en-NP&gl=NP&ceid=NP:en',
+        focus_areas: 'Waste management, footpath & traffic enforcement, municipal police, drinking water & heritage'
+      },
+      {
+        id: 'lalitpur',
+        name: 'Lalitpur Metropolitan City',
+        nepali: 'ललितपुर महानगरपालिका',
+        province: 'Bagmati Province',
+        wards: 29,
+        tier: 'Tier 1',
+        day: 'Saturday',
+        slot_npt: '13:00',
+        slot_label: 'Saturday 1:00 PM NPT',
+        official_portal: 'https://lmc.gov.np/en/',
+        grievance_portal: 'https://gunaso.opmcm.gov.np/',
+        grievance_label: 'LMC Notices + Hello Sarkar',
+        news_rss: 'https://news.google.com/rss/search?q=%22Lalitpur+Metropolitan+City%22+OR+%22%E0%A4%B2%E0%A4%B2%E0%A4%BF%E0%A4%A4%E0%A4%AA%E0%A5%81%E0%A4%B0+%E0%A4%AE%E0%A4%B9%E0%A4%BE%E0%A4%A8%E0%A4%97%E0%A4%B0%22+when:7d&hl=en-NP&gl=NP&ceid=NP:en',
+        focus_areas: 'Heritage preservation, smart street lights, cycle lanes, drainage & municipal board decisions'
+      },
+      {
+        id: 'pokhara',
+        name: 'Pokhara Metropolitan City',
+        nepali: 'पोखरा महानगरपालिका',
+        province: 'Gandaki Province',
+        wards: 33,
+        tier: 'Tier 1',
+        day: 'Saturday',
+        slot_npt: '16:00',
+        slot_label: 'Saturday 4:00 PM NPT',
+        official_portal: 'https://pokharamun.gov.np/',
+        grievance_portal: 'https://gunaso.opmcm.gov.np/',
+        grievance_label: 'Pokhara Gunaso + Hello Sarkar',
+        news_rss: 'https://news.google.com/rss/search?q=%22Pokhara+Metropolitan+City%22+OR+%22%E0%A4%AA%E0%A5%8B%E0%A4%96%E0%A4%B0%E0%A4%BE+%E0%A4%AE%E0%A4%B9%E0%A4%BE%E0%A4%A8%E0%A4%97%E0%A4%B0%22+when:7d&hl=en-NP&gl=NP&ceid=NP:en',
+        focus_areas: 'Phewa Lake conservation, tourism infrastructure, airport access, waste & building standards'
+      },
+      {
+        id: 'bharatpur',
+        name: 'Bharatpur Metropolitan City',
+        nepali: 'भरतपुर महानगरपालिका',
+        province: 'Bagmati Province',
+        wards: 29,
+        tier: 'Tier 2',
+        day: 'Sunday',
+        slot_npt: '10:00',
+        slot_label: 'Sunday 10:00 AM NPT',
+        official_portal: 'https://bharatpur.gov.np/all-content/',
+        grievance_portal: 'https://gunaso.opmcm.gov.np/',
+        grievance_label: 'Bharatpur Gunaso + Hello Sarkar',
+        news_rss: 'https://news.google.com/rss/search?q=%22Bharatpur+Metropolitan+City%22+OR+%22%E0%A4%AD%E0%A4%B0%E0%A4%A4%E0%A4%AA%E0%A5%81%E0%A4%B0+%E0%A4%AE%E0%A4%B9%E0%A4%BE%E0%A4%A8%E0%A4%97%E0%A4%B0%22+when:7d&hl=en-NP&gl=NP&ceid=NP:en',
+        focus_areas: 'Road blacktopping, Narayani river embankment, market & footpath management, stadium & health'
+      },
+      {
+        id: 'biratnagar',
+        name: 'Biratnagar Metropolitan City',
+        nepali: 'विराटनगर महानगरपालिका',
+        province: 'Koshi Province',
+        wards: 19,
+        tier: 'Tier 2',
+        day: 'Sunday',
+        slot_npt: '12:30',
+        slot_label: 'Sunday 12:30 PM NPT',
+        official_portal: 'https://biratnagarmun.gov.np/',
+        grievance_portal: 'https://gunaso.opmcm.gov.np/',
+        grievance_label: 'Biratnagar Gunaso + Hello Sarkar',
+        news_rss: 'https://news.google.com/rss/search?q=%22Biratnagar+Metropolitan+City%22+OR+%22%E0%A4%B5%E0%A4%BF%E0%A4%B0%E0%A4%BE%E0%A4%9F%E0%A4%A8%E0%A4%97%E0%A4%B0+%E0%A4%AE%E0%A4%B9%E0%A4%BE%E0%A4%A8%E0%A4%97%E0%A4%B0%22+when:7d&hl=en-NP&gl=NP&ceid=NP:en',
+        focus_areas: 'Urban drainage & monsoon flooding, industrial corridor roads, education & health services'
+      },
+      {
+        id: 'birgunj',
+        name: 'Birgunj Metropolitan City',
+        nepali: 'वीरगञ्ज महानगरपालिका',
+        province: 'Madhesh Province',
+        wards: 32,
+        tier: 'Tier 2',
+        day: 'Sunday',
+        slot_npt: '15:00',
+        slot_label: 'Sunday 3:00 PM NPT',
+        official_portal: 'https://www.birgunjmun.gov.np/',
+        grievance_portal: 'https://gunaso.opmcm.gov.np/',
+        grievance_label: 'Birgunj Hello Sarkar Link',
+        news_rss: 'https://news.google.com/rss/search?q=%22Birgunj+Metropolitan+City%22+OR+%22%E0%A4%B5%E0%A5%80%E0%A4%B0%E0%A4%97%E0%A4%9E%E0%A5%8D%E0%A4%9C+%E0%A4%AE%E0%A4%B9%E0%A4%BE%E0%A4%A8%E0%A4%97%E0%A4%B0%22+when:7d&hl=en-NP&gl=NP&ceid=NP:en',
+        focus_areas: 'Border trade & customs corridor, sanitation, drinking water, urban drainage & tax transparency'
+      },
+      {
+        id: 'ministry_weekly_wrapup',
+        name: 'Federal Ministries Weekly Wrap-Up',
+        nepali: 'संघीय मन्त्रालय साप्ताहिक लेखाजोखा',
+        province: 'All 22 Ministries (Nepal)',
+        wards: 22,
+        tier: 'Ministries',
+        day: 'Sunday',
+        slot_npt: '17:30',
+        slot_label: 'Sunday 5:30 PM NPT',
+        official_portal: 'https://opmcm.gov.np/',
+        grievance_portal: 'https://gunaso.opmcm.gov.np/',
+        grievance_label: 'Hello Sarkar Federal Tracker',
+        news_rss: 'https://news.google.com/rss/search?q=Nepal+ministry+OR+%E0%A4%AE%E0%A4%A8%E0%A5%8D%E0%A4%A4%E0%A5%8D%E0%A4%B0%E0%A4%BE%E0%A4%B2%E0%A4%AF+announcement+when:7d&hl=en-NP&gl=NP&ceid=NP:en',
+        focus_areas: 'All 22 federal ministries: major announcements this week, stalled files, budget releases & Hello Sarkar resolutions'
+      }
+    ];
+
+    function getMetroDrafts() {
+      try { return JSON.parse(localStorage.getItem('mfz_metro_audit_drafts_v1') || '{}'); } catch (e) { return {}; }
+    }
+    function saveMetroDrafts(obj) {
+      try { localStorage.setItem('mfz_metro_audit_drafts_v1', JSON.stringify(obj || {})); } catch (e) {}
+    }
+    function getWeekendPolicy() {
+      try {
+        const parsed = JSON.parse(localStorage.getItem('mfz_weekend_policy_v1') || '{}');
+        return {
+          sat_news_cap: Number.isFinite(Number(parsed.sat_news_cap)) ? Number(parsed.sat_news_cap) : 3,
+          sun_news_cap: Number.isFinite(Number(parsed.sun_news_cap)) ? Number(parsed.sun_news_cap) : 3,
+          pause_gov_party_sat_sun: parsed.pause_gov_party_sat_sun !== false
+        };
+      } catch (e) {
+        return { sat_news_cap: 3, sun_news_cap: 3, pause_gov_party_sat_sun: true };
+      }
+    }
+    function saveWeekendPolicy(pol) {
+      try { localStorage.setItem('mfz_weekend_policy_v1', JSON.stringify(pol || {})); } catch (e) {}
+    }
+    function nextWeekdayIsoNpt(targetDayIndex, hhmm) {
+      // targetDayIndex: 6 = Saturday, 0 = Sunday
+      const now = new Date();
+      const nptNow = new Date(now.getTime() + (5 * 60 + 45) * 60000);
+      const day = nptNow.getUTCDay();
+      const addDays = (targetDayIndex - day + 7) % 7;
+      const target = new Date(Date.UTC(nptNow.getUTCFullYear(), nptNow.getUTCMonth(), nptNow.getUTCDate() + addDays));
+      const yyyy = target.getUTCFullYear();
+      const mm = String(target.getUTCMonth() + 1).padStart(2, '0');
+      const dd = String(target.getUTCDate()).padStart(2, '0');
+      return `${yyyy}-${mm}-${dd}T${hhmm}:00+05:45`;
+    }
+    function buildMetroAuditCaption(city, draft) {
+      const issues = (draft.issues || '').trim() || 'Active municipal issues tracked from official portal & local reports this week.';
+      const resolved = (draft.resolved || '').trim() || 'Verified resolved complaint count from official Gunaso / Hello Sarkar portal.';
+      const minAnn = (draft.ministry_announcements || '').trim() || 'Federal & provincial ministry announcements impacting ' + city.name + ' this week.';
+      const minStatus = (draft.ministry_status || '').trim() || 'Weekly ministry progress & accountability status.';
+      return [
+        `🇳🇵 ${city.name.toUpperCase()} (${city.tier.toUpperCase()}) — ${city.day.toUpperCase()} AUDIT`,
+        ``,
+        `1️⃣ ISSUES THIS WEEK:`,
+        issues,
+        ``,
+        `2️⃣ RESOLVED COUNT & PROGRESS:`,
+        resolved,
+        ``,
+        `3️⃣ MINISTRY ANNOUNCEMENTS:`,
+        minAnn,
+        ``,
+        `4️⃣ WHAT'S HAPPENING WITH MINISTRIES:`,
+        minStatus,
+        ``,
+        `Sources: ${city.official_portal} • ${city.grievance_portal}`,
+        `#MissionFromZero #${city.id.charAt(0).toUpperCase() + city.id.slice(1)} #MetroAudit #NepalGovernance #Accountability`
+      ].join('\n');
+    }
+
+    function renderMetroAudits(root) {
+      const drafts = getMetroDrafts();
+      const wkPolicy = getWeekendPolicy();
+      const satCities = MFZ_METRO_CITIES.filter(c => c.day === 'Saturday');
+      const sunCities = MFZ_METRO_CITIES.filter(c => c.day === 'Sunday');
+
+      const renderCityCard = (city, idx) => {
+        const d = drafts[city.id] || {};
+        const badgeColor = city.tier === 'Tier 1'
+          ? 'bg-orange-500/20 text-orange-300 border-orange-500/35'
+          : city.tier === 'Tier 2'
+            ? 'bg-sky-500/20 text-sky-300 border-sky-500/35'
+            : 'bg-purple-500/20 text-purple-300 border-purple-500/35';
+        return `
+          <div class="glass rounded-2xl p-5 border border-white/10 space-y-3" data-metro-card="${city.id}">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="px-2 py-0.5 rounded-md border text-[10px] font-bold ${badgeColor}">${esc(city.tier.toUpperCase())} • POST #${idx + 1}</span>
+                  <span class="text-[11px] text-gray-400">${esc(city.province)} • ${city.id === 'ministry_weekly_wrapup' ? '22 Ministries' : city.wards + ' Wards'}</span>
+                </div>
+                <h4 class="text-sm font-bold text-white mt-1">${esc(city.name)} <span class="text-xs font-normal text-gray-400">(${esc(city.nepali)})</span></h4>
+                <div class="text-[11px] text-gray-400 mt-0.5">${esc(city.focus_areas)}</div>
+              </div>
+              <span class="px-2.5 py-1 rounded-full bg-white/5 text-gray-200 border border-white/15 text-[10px] font-bold whitespace-nowrap">${esc(city.slot_label)}</span>
+            </div>
+
+            <div class="flex flex-wrap gap-1.5 text-[11px]">
+              <a href="${esc(city.official_portal)}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-gray-200 border border-white/10">Official Portal ↗</a>
+              <a href="${esc(city.grievance_portal)}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/25">${esc(city.grievance_label)} ↗</a>
+              <a href="${esc(city.news_rss)}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 border border-purple-500/25">7-Day News RSS ↗</a>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+              <div>
+                <label class="block text-[10px] font-bold uppercase text-orange-300 mb-1">1. City / Sector Issues This Week</label>
+                <textarea rows="2" data-metro-field="issues" data-city="${city.id}" class="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/10 text-xs text-white focus:border-orange-500 outline-none" placeholder="Active issues tracked this week...">${esc(d.issues || '')}</textarea>
+              </div>
+              <div>
+                <label class="block text-[10px] font-bold uppercase text-emerald-300 mb-1">2. Resolved Count / Progress</label>
+                <textarea rows="2" data-metro-field="resolved" data-city="${city.id}" class="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/10 text-xs text-white focus:border-emerald-500 outline-none" placeholder="Verified Gunaso / Hello Sarkar count...">${esc(d.resolved || '')}</textarea>
+              </div>
+              <div>
+                <label class="block text-[10px] font-bold uppercase text-sky-300 mb-1">3. Ministry Announcements</label>
+                <textarea rows="2" data-metro-field="ministry_announcements" data-city="${city.id}" class="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/10 text-xs text-white focus:border-sky-500 outline-none" placeholder="Ministry notices & decisions...">${esc(d.ministry_announcements || '')}</textarea>
+              </div>
+              <div>
+                <label class="block text-[10px] font-bold uppercase text-purple-300 mb-1">4. What's Happening w/ Ministries</label>
+                <textarea rows="2" data-metro-field="ministry_status" data-city="${city.id}" class="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/10 text-xs text-white focus:border-purple-500 outline-none" placeholder="Accountability status & wrap-up...">${esc(d.ministry_status || '')}</textarea>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
+              <div class="flex flex-wrap gap-1.5">
+                <button class="metro-sched-btn px-3 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/30 text-[11px] font-bold" data-city="${city.id}">🕒 Schedule ${esc(city.day)} (${esc(city.slot_npt)} NPT)</button>
+                <button class="metro-now-btn px-3 py-1.5 rounded-lg bg-orange-500/20 hover:bg-orange-500/30 text-orange-300 border border-orange-500/30 text-[11px] font-bold" data-city="${city.id}">⚡ Post Now</button>
+              </div>
+              <button class="metro-ai-btn px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-gray-200 border border-white/10 text-[11px] font-semibold" data-city="${city.id}">✨ Nemotron Blueprint</button>
+            </div>
+          </div>
+        `;
+      };
+
+      root.innerHTML = `
+        <div class="space-y-5">
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div class="glass rounded-xl p-4 border border-emerald-500/25">
+              <div class="text-[10px] uppercase font-bold text-emerald-400">Mon–Fri • Weekday Schedule</div>
+              <div class="text-sm font-bold text-white mt-1">Gov &amp; Party Daily Audits Active</div>
+              <div class="text-xs text-gray-400 mt-1">Gov Daily Audit (8:00 PM NPT) &amp; Party Daily Audit (8:30 PM NPT) run strictly Monday–Friday.</div>
+            </div>
+            <div class="glass rounded-xl p-4 border border-orange-500/35">
+              <div class="text-[10px] uppercase font-bold text-orange-400">Saturday • Tier 1 Metros + Lower News</div>
+              <div class="text-sm font-bold text-white mt-1">3 Tier 1 Cities (KTM, Lalitpur, Pokhara)</div>
+              <div class="text-xs text-gray-400 mt-1">Gov &amp; Party audits paused. Essential news capped at <strong>${wkPolicy.sat_news_cap} posts/day</strong> + 3 Tier 1 Metro audits.</div>
+            </div>
+            <div class="glass rounded-xl p-4 border border-sky-500/35">
+              <div class="text-[10px] uppercase font-bold text-sky-400">Sunday • Tier 2 Metros + Ministries</div>
+              <div class="text-sm font-bold text-white mt-1">3 Tier 2 Cities + Federal Ministries Wrap-Up</div>
+              <div class="text-xs text-gray-400 mt-1">Bharatpur, Biratnagar, Birgunj + All-Ministries Wrap-Up. Essential news capped at <strong>${wkPolicy.sun_news_cap} posts/day</strong>.</div>
+            </div>
+          </div>
+
+          <!-- Weekend News Counter Cap & Sync Bar -->
+          <div class="glass rounded-2xl p-5 border border-amber-500/30 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 class="text-base font-bold text-white">Weekend Schedule &amp; Lowered News Counter (Sat &amp; Sun Only)</h3>
+                <p class="text-xs text-gray-400 mt-0.5">Lower regular news posts on Saturday &amp; Sunday to only what's needed so Tier 1 &amp; Tier 2 Metropolitan Audits lead the weekend feed.</p>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <button id="metroSyncPlaybookBtn" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition">Sync Weekend Tiering &amp; News Cap to Live n8n</button>
+                <button id="metroQueueAllBtn" class="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold transition">🕒 Queue Full Weekend (All 7 Posts)</button>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-white/10">
+              <div class="p-3 rounded-xl bg-black/35 border border-white/10">
+                <label class="block text-[11px] font-bold text-orange-300 mb-1">Saturday Essential News Cap (posts/day)</label>
+                <div class="flex items-center gap-2">
+                  <input id="wk-sat-cap" type="number" min="0" max="12" value="${wkPolicy.sat_news_cap}" class="w-20 px-2.5 py-1.5 rounded-lg bg-black/50 border border-white/15 text-sm font-bold text-white text-center" />
+                  <span class="text-[11px] text-gray-400">regular news + 3 Tier 1 Metro audits</span>
+                </div>
+              </div>
+              <div class="p-3 rounded-xl bg-black/35 border border-white/10">
+                <label class="block text-[11px] font-bold text-sky-300 mb-1">Sunday Essential News Cap (posts/day)</label>
+                <div class="flex items-center gap-2">
+                  <input id="wk-sun-cap" type="number" min="0" max="12" value="${wkPolicy.sun_news_cap}" class="w-20 px-2.5 py-1.5 rounded-lg bg-black/50 border border-white/15 text-sm font-bold text-white text-center" />
+                  <span class="text-[11px] text-gray-400">regular news + 3 Tier 2 + Ministry wrap-up</span>
+                </div>
+              </div>
+              <div class="p-3 rounded-xl bg-black/35 border border-white/10 flex items-center justify-between gap-2">
+                <div>
+                  <div class="text-[11px] font-bold text-rose-300">Gov &amp; Party Daily Audits</div>
+                  <div class="text-[10px] text-gray-400">Auto-paused Saturday &amp; Sunday</div>
+                </div>
+                <span class="px-2.5 py-1 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/35 text-[10px] font-bold">PAUSED SAT/SUN</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- SATURDAY SECTION: TIER 1 METROPOLITAN CITIES -->
+          <div class="space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-extrabold uppercase tracking-wider text-orange-300">Saturday — Tier 1 Metropolitan Cities (3 Posts)</h3>
+                <p class="text-xs text-gray-400">Kathmandu (10:00 AM), Lalitpur (1:00 PM), Pokhara (4:00 PM NPT)</p>
+              </div>
+              <button id="metroQueueSatBtn" class="px-3.5 py-1.5 rounded-xl bg-orange-500/20 hover:bg-orange-500/30 border border-orange-500/40 text-orange-200 text-xs font-bold">🕒 Queue Saturday Tier 1 (3)</button>
+            </div>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              ${satCities.map((c, i) => renderCityCard(c, i)).join('')}
+            </div>
+          </div>
+
+          <!-- SUNDAY SECTION: TIER 2 METROPOLITAN CITIES + FEDERAL MINISTRIES WRAP-UP -->
+          <div class="space-y-3 pt-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-extrabold uppercase tracking-wider text-sky-300">Sunday — Tier 2 Metropolitan Cities &amp; Federal Ministries Wrap-Up (4 Posts)</h3>
+                <p class="text-xs text-gray-400">Bharatpur (10:00 AM), Biratnagar (12:30 PM), Birgunj (3:00 PM), Federal Ministries Wrap-Up (5:30 PM NPT)</p>
+              </div>
+              <button id="metroQueueSunBtn" class="px-3.5 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-xs font-bold">🕒 Queue Sunday Tier 2 + Ministries (4)</button>
+            </div>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              ${sunCities.map((c, i) => renderCityCard(c, i)).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+
+      // Persist inline edits & weekend caps
+      root.querySelectorAll('[data-metro-field]').forEach(el => {
+        el.addEventListener('input', () => {
+          const cur = getMetroDrafts();
+          const cid = el.getAttribute('data-city');
+          const fld = el.getAttribute('data-metro-field');
+          cur[cid] = cur[cid] || {};
+          cur[cid][fld] = el.value;
+          saveMetroDrafts(cur);
+        });
+      });
+
+      const updateCaps = () => {
+        const satCap = Math.max(0, Math.min(12, parseInt(document.getElementById('wk-sat-cap')?.value || '3', 10) || 0));
+        const sunCap = Math.max(0, Math.min(12, parseInt(document.getElementById('wk-sun-cap')?.value || '3', 10) || 0));
+        saveWeekendPolicy({ sat_news_cap: satCap, sun_news_cap: sunCap, pause_gov_party_sat_sun: true });
+      };
+      document.getElementById('wk-sat-cap')?.addEventListener('change', updateCaps);
+      document.getElementById('wk-sun-cap')?.addEventListener('change', updateCaps);
+
+      // Sync weekend tiering + news cap + series to live n8n & Sheets
+      const syncBtn = document.getElementById('metroSyncPlaybookBtn');
+      if (syncBtn) {
+        syncBtn.addEventListener('click', async () => {
+          updateCaps();
+          const pol = getWeekendPolicy();
+          syncBtn.disabled = true;
+          syncBtn.textContent = 'Syncing to live n8n...';
+          try {
+            await apiCall('weekend_policy_save', pol);
+            const updates = [
+              {
+                id: 'ser_gov_audit',
+                name: 'Government Daily Audit',
+                category_key: 'GOV_DAILY_AUDIT',
+                max_slides: 7,
+                schedule_note: 'Mon–Fri 8:00 PM NPT (Off Sat & Sun)',
+                past_errors: 'Previously ran on weekends when government offices were closed.',
+                mistakes_not_to_repeat: 'Strict TODAY NPT only; skip Saturday & Sunday when government offices are closed; zero fabricated claims.',
+                key_objectives: 'Audit all 22 federal ministries Mon–Fri only. Weekly ministry wrap-up shifts to Sunday 5:30 PM NPT.',
+                meme_enabled: false
+              },
+              {
+                id: 'ser_party_audit',
+                name: 'Party Daily Audit',
+                category_key: 'PARTY_DAILY_AUDIT',
+                max_slides: 12,
+                schedule_note: 'Mon–Fri 8:30 PM NPT (Off Sat & Sun)',
+                past_errors: 'Previously ran on Saturday & Sunday weekend pause.',
+                mistakes_not_to_repeat: 'Strict TODAY NPT only; pause Saturday & Sunday; equal evidentiary standard across all parties.',
+                key_objectives: 'Track same-day party announcements and accountability gaps Monday–Friday.',
+                meme_enabled: false
+              },
+              {
+                id: 'ser_metro_weekly_audit',
+                name: 'Metropolitan City Weekly Audit (Tiered Sat/Sun)',
+                category_key: 'METRO_WEEKLY_AUDIT',
+                max_slides: 8,
+                schedule_note: `Sat Tier 1 (KTM/Lalitpur/Pokhara) • Sun Tier 2 (Bharatpur/Biratnagar/Birgunj) + Ministries • Weekend News Cap: Sat ${pol.sat_news_cap}/Sun ${pol.sun_news_cap}`,
+                past_errors: 'Previously bunched all 6 cities on Sunday without weekend news cap.',
+                mistakes_not_to_repeat: 'Tier 1 cities on Saturday, Tier 2 + Federal Ministries wrap-up on Sunday. Lower regular weekend news count to essential cap only.',
+                key_objectives: `Saturday: 3 Tier 1 Metro Cities (Kathmandu, Lalitpur, Pokhara) + max ${pol.sat_news_cap} essential news. Sunday: 3 Tier 2 Metro Cities (Bharatpur, Biratnagar, Birgunj) + Federal Ministries Wrap-Up + max ${pol.sun_news_cap} essential news.`,
+                meme_enabled: false
+              }
+            ];
+            for (const item of updates) {
+              const res = await apiCall('series_save', item);
+              if (res && res.ok && Array.isArray(res.series)) state.series = res.series;
+            }
+            showToast(`Synced Sat/Sun Tiering & Weekend News Cap (Sat: ${pol.sat_news_cap}, Sun: ${pol.sun_news_cap}) to live n8n!`);
+          } catch (err) {
+            showToast('Sync error: ' + (err.message || err), true);
+          } finally {
+            syncBtn.disabled = false;
+            syncBtn.textContent = 'Sync Weekend Tiering & News Cap to Live n8n';
+          }
+        });
+      }
+
+      const queueCityPost = async (city, mode) => {
+        const cur = getMetroDrafts();
+        const d = cur[city.id] || {};
+        const caption = buildMetroAuditCaption(city, d);
+        const dayIdx = city.day === 'Saturday' ? 6 : 0;
+        const payload = {
+          title: `${city.name} (${city.tier}) — ${city.day} Audit`,
+          category_key: 'METRO_WEEKLY_AUDIT',
+          caption,
+          timing_mode: mode,
+          scheduled_at: mode === 'scheduled' ? nextWeekdayIsoNpt(dayIdx, city.slot_npt) : '',
+          source_url: city.official_portal
+        };
+        const res = await apiCall('admin_queue_save', payload);
+        if (res && res.ok) {
+          if (Array.isArray(res.queue)) state.adminQueue = res.queue;
+          showToast(mode === 'now'
+            ? `⚡ ${city.name} audit triggered for live publishing!`
+            : `🕒 ${city.name} scheduled for ${city.slot_label} in Admin Post Queue!`);
+        } else {
+          showToast((res && res.error) || 'Could not queue city audit post.', true);
+        }
+      };
+
+      root.querySelectorAll('.metro-sched-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const city = MFZ_METRO_CITIES.find(c => c.id === btn.getAttribute('data-city'));
+          if (!city) return;
+          btn.disabled = true;
+          try { await queueCityPost(city, 'scheduled'); } finally { btn.disabled = false; }
+        });
+      });
+
+      root.querySelectorAll('.metro-now-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const city = MFZ_METRO_CITIES.find(c => c.id === btn.getAttribute('data-city'));
+          if (!city) return;
+          if (!confirm(`Publish ${city.name} Audit LIVE right now?`)) return;
+          btn.disabled = true;
+          try { await queueCityPost(city, 'now'); } finally { btn.disabled = false; }
+        });
+      });
+
+      root.querySelectorAll('.metro-ai-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const city = MFZ_METRO_CITIES.find(c => c.id === btn.getAttribute('data-city'));
+          if (!city) return;
+          state.activeTab = 'architect';
+          renderApp();
+          setTimeout(() => {
+            const box = document.querySelector('#mainContent textarea');
+            if (box) {
+              box.value = `Build a ${city.day} (${city.tier}) audit post rule for ${city.name} (${city.official_portal}, ${city.grievance_portal}) covering: (1) top issues this week, (2) verified resolved complaint count, (3) federal/provincial ministry announcements, and (4) ministry accountability status. Schedule at ${city.slot_label}.`;
+              box.focus();
+            }
+          }, 80);
+        });
+      });
+
+      document.getElementById('metroQueueSatBtn')?.addEventListener('click', async (e) => {
+        const b = e.currentTarget; b.disabled = true;
+        try { for (const c of satCities) await queueCityPost(c, 'scheduled'); showToast('Queued all 3 Saturday Tier 1 Metropolitan Audits!'); }
+        finally { b.disabled = false; }
+      });
+
+      document.getElementById('metroQueueSunBtn')?.addEventListener('click', async (e) => {
+        const b = e.currentTarget; b.disabled = true;
+        try { for (const c of sunCities) await queueCityPost(c, 'scheduled'); showToast('Queued all 4 Sunday Tier 2 + Federal Ministries Audits!'); }
+        finally { b.disabled = false; }
+      });
+
+      const queueAllBtn = document.getElementById('metroQueueAllBtn');
+      if (queueAllBtn) {
+        queueAllBtn.addEventListener('click', async () => {
+          queueAllBtn.disabled = true;
+          queueAllBtn.textContent = 'Queueing full weekend...';
+          try {
+            let count = 0;
+            for (const city of MFZ_METRO_CITIES) {
+              await queueCityPost(city, 'scheduled');
+              count++;
+            }
+            showToast(`Queued all ${count} Sat/Sun Tiered Metropolitan & Ministry Audit posts!`);
+          } finally {
+            queueAllBtn.disabled = false;
+            queueAllBtn.textContent = '🕒 Queue Full Weekend (All 7 Posts)';
+          }
+        });
+      }
+    }
+
+const MFZ_DEFAULT_DESIGNS = [
+      {
+        id: 'des_gov_audit',
+        name: 'Government Daily Audit — Accountability Dark v1',
+        purpose: 'Mon–Fri 8:00 PM NPT audit of all 22 federal ministries (verified actions + blunt radio-silence list).',
+        series_key: 'GOV_DAILY_AUDIT',
+        format: '1080x1350 (4:5 IG Carousel)',
+        slides_count: 7,
+        bg_color: '#050507',
+        accent_color: '#FF5500',
+        font_family: 'Anton / Inter Bold',
+        canva_url: '',
+        pdf_name: '',
+        pdf_url: '',
+        pdf_data_url: '',
+        slide_plan: 'Slide 1: Cover Hook (Orange highlight line 2 + Ministry count) • Slides 2–5: Active Ministry Decisions • Slide 6: Silent Ministries ("No public task announced today") • Slide 7: Source Verification CTA',
+        updated_at: new Date().toISOString()
+      },
+      {
+        id: 'des_party_audit',
+        name: 'Party Daily Audit — Multi-Party Scoreboard',
+        purpose: 'Mon–Fri 8:30 PM NPT scoreboard tracking party announcements, parliament votes, and accountability gaps.',
+        series_key: 'PARTY_DAILY_AUDIT',
+        format: '1080x1350 (4:5 IG Carousel)',
+        slides_count: 12,
+        bg_color: '#09090B',
+        accent_color: '#F59E0B',
+        font_family: 'Montserrat ExtraBold / Inter',
+        canva_url: '',
+        pdf_name: '',
+        pdf_url: '',
+        pdf_data_url: '',
+        slide_plan: 'Slide 1: Scoreboard Cover • Slides 2–10: Per-Party Equal-Standard Cards • Slide 11: Silent/No-Statement Tracker • Slide 12: Debate Prompt CTA',
+        updated_at: new Date().toISOString()
+      },
+      {
+        id: 'des_metro_audit',
+        name: 'Metropolitan City Weekly Audit — Sunday 6-City Edition',
+        purpose: 'Sunday 1-post-per-city audit for Kathmandu, Lalitpur, Pokhara, Bharatpur, Biratnagar & Birgunj.',
+        series_key: 'METRO_WEEKLY_AUDIT',
+        format: '1080x1350 (4:5 IG Carousel)',
+        slides_count: 8,
+        bg_color: '#070B14',
+        accent_color: '#38BDF8',
+        font_family: 'Oswald Bold / Inter',
+        canva_url: '',
+        pdf_name: '',
+        pdf_url: '',
+        pdf_data_url: '',
+        slide_plan: 'Slide 1: City Skyline Cover + Ward Count • Slides 2–3: Top City Issues This Week • Slide 4: Resolved Count (Gunaso/Hello Sarkar) • Slides 5–6: Ministry Announcements • Slide 7: Sunday Ministry Wrap-Up • Slide 8: Citizen Report CTA',
+        updated_at: new Date().toISOString()
+      },
+      {
+        id: 'des_breaking_meme',
+        name: 'Breaking News + Reaction Meme Hybrid',
+        purpose: 'Fast verified Nepal breaking news paired with Nepali/Hindi cultural reaction slides.',
+        series_key: 'BREAKING_NEWS',
+        format: '1080x1350 (4:5 IG Carousel)',
+        slides_count: 6,
+        bg_color: '#050507',
+        accent_color: '#EF4444',
+        font_family: 'Bebas Neue / Inter',
+        canva_url: '',
+        pdf_name: '',
+        pdf_url: '',
+        pdf_data_url: '',
+        slide_plan: 'Slide 1: Red Breaking Pill + Photo Cover • Slides 2–4: Key Facts & Numbers • Slides 5–6: Reaction Meme / Satire (disabled on tragedies)',
+        updated_at: new Date().toISOString()
+      },
+      {
+        id: 'des_initiatives',
+        name: 'Civic Initiatives Spotlight — Clean Editorial',
+        purpose: 'Highlight verified Nepal civic initiatives, fellowships, and community impact projects.',
+        series_key: 'INITIATIVES',
+        format: '1080x1350 (4:5 IG Carousel)',
+        slides_count: 8,
+        bg_color: '#06100C',
+        accent_color: '#10B981',
+        font_family: 'Plus Jakarta Sans ExtraBold / Inter',
+        canva_url: '',
+        pdf_name: '',
+        pdf_url: '',
+        pdf_data_url: '',
+        slide_plan: 'Slide 1: Emerald Pill + Impact Cover • Slides 2–6: 1-Idea-Per-Slide Breakdown • Slide 7: How to Participate • Slide 8: Share & Save CTA',
+        updated_at: new Date().toISOString()
+      },
+      {
+        id: 'des_custom_admin',
+        name: 'Custom / Admin Post — Flexible Brand Template',
+        purpose: 'Founder announcements, urgent updates, and scheduled custom posts from Admin Post Queue.',
+        series_key: 'CUSTOM_ADMIN',
+        format: '1080x1350 (4:5 IG Carousel)',
+        slides_count: 4,
+        bg_color: '#050507',
+        accent_color: '#FF5500',
+        font_family: 'Inter Black / Inter',
+        canva_url: '',
+        pdf_name: '',
+        pdf_url: '',
+        pdf_data_url: '',
+        slide_plan: 'Slide 1: Bold Statement Cover • Slides 2–3: Core Details • Slide 4: Brand Footer & CTA',
+        updated_at: new Date().toISOString()
+      }
+    ];
+
+    let activeDesignCenterId = null;
+
+    function loadDesignLibrary() {
+      try {
+        const raw = localStorage.getItem('mfz_design_control_center_v1');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length) return parsed;
+        }
+      } catch (e) {}
+      return MFZ_DEFAULT_DESIGNS.map(d => Object.assign({}, d));
+    }
+
+    function saveDesignLibrary(list) {
+      try { localStorage.setItem('mfz_design_control_center_v1', JSON.stringify(list || [])); } catch (e) {}
+    }
+
+    function renderDesignCenter(root) {
+      let designs = loadDesignLibrary();
+      if (!activeDesignCenterId || !designs.some(d => d.id === activeDesignCenterId)) {
+        activeDesignCenterId = designs.length ? designs[0].id : null;
+      }
+      const selected = designs.find(d => d.id === activeDesignCenterId) || null;
+      const seriesList = Array.isArray(state.series) && state.series.length ? state.series : [];
+
+      root.innerHTML = `
+        <div class="space-y-5">
+          <div class="glass rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="text-base font-bold text-white">Design Control Center (${designs.length} Active Post Designs)</h3>
+              <p class="text-xs text-gray-400 mt-0.5">Every post template in editable form — upload Canva PDF exports as live design sources, define what each design is for, and sync directly to Posts &amp; Series Playbook.</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button id="dcAddNewBtn" class="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold transition">+ Add New Design</button>
+              <button id="dcSyncAllBtn" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition">Sync All Designs to Playbook &amp; n8n</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <!-- Left: All Designs Library -->
+            <div class="lg:col-span-5 space-y-2.5">
+              ${designs.map(d => {
+                const isSel = selected && selected.id === d.id;
+                const linkedSer = seriesList.find(s => String(s.category_key || '').toUpperCase() === String(d.series_key || '').toUpperCase());
+                const hasPdf = Boolean(d.pdf_data_url || d.pdf_url || d.pdf_name);
+                return `
+                  <div class="dc-card cursor-pointer rounded-2xl p-4 border transition ${isSel ? 'bg-orange-500/10 border-orange-500/60' : 'glass border-white/10 hover:border-white/25'}" data-dc-id="${esc(d.id)}">
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="flex items-center gap-2.5">
+                        <span class="w-4 h-4 rounded-full border border-white/30 flex-shrink-0" style="background:${esc(d.accent_color || '#FF5500')}"></span>
+                        <div>
+                          <div class="text-sm font-bold text-white">${esc(d.name)}</div>
+                          <div class="text-[11px] text-gray-400 mt-0.5">${esc(d.format || '1080x1350')} • ${Number(d.slides_count) || 6} slides</div>
+                        </div>
+                      </div>
+                      <span class="px-2 py-0.5 rounded-md text-[10px] font-bold ${hasPdf ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-white/5 text-gray-400 border border-white/10'}">${hasPdf ? 'PDF Source' : 'Spec Only'}</span>
+                    </div>
+                    <p class="text-xs text-gray-300 mt-2 line-clamp-2">${esc(d.purpose || 'No purpose set yet.')}</p>
+                    <div class="flex flex-wrap items-center gap-2 mt-2.5 text-[10px]">
+                      <span class="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/25 font-bold">Series: ${esc(linkedSer ? linkedSer.name : (d.series_key || 'Unassigned'))}</span>
+                      ${d.pdf_name ? `<span class="px-2 py-0.5 rounded bg-purple-500/15 text-purple-300 border border-purple-500/25">📄 ${esc(d.pdf_name)}</span>` : ''}
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+
+            <!-- Right: Full Editable Design Editor + Canva PDF Source -->
+            <div class="lg:col-span-7">
+              ${selected ? `
+                <div class="glass rounded-2xl p-5 border border-white/10 space-y-4">
+                  <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+                    <div>
+                      <div class="text-[10px] uppercase font-bold text-orange-400">Editing Design Template</div>
+                      <h4 class="text-base font-bold text-white">${esc(selected.name)}</h4>
+                    </div>
+                    <div class="flex gap-2">
+                      <button id="dcJumpStudioBtn" class="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-gray-200 border border-white/10 text-xs font-semibold">Open Pixel Studio ↗</button>
+                      <button id="dcDeleteBtn" class="px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-xs font-bold">Delete</button>
+                    </div>
+                  </div>
+
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label class="block text-[11px] font-bold text-gray-300 mb-1">Design Name</label>
+                      <input id="dcName" type="text" value="${esc(selected.name)}" class="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-xs text-white focus:border-orange-500 outline-none" />
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-bold text-gray-300 mb-1">Linked Post Series / Playbook</label>
+                      <select id="dcSeriesKey" class="w-full px-3 py-2 rounded-xl bg-black/60 border border-white/15 text-xs text-white focus:border-orange-500 outline-none">
+                        <option value="CUSTOM_ADMIN" ${selected.series_key === 'CUSTOM_ADMIN' ? 'selected' : ''}>Custom / Admin Post (CUSTOM_ADMIN)</option>
+                        ${seriesList.map(s => `<option value="${esc(s.category_key)}" ${String(selected.series_key || '').toUpperCase() === String(s.category_key || '').toUpperCase() ? 'selected' : ''}>${esc(s.name)} (${esc(s.category_key)})</option>`).join('')}
+                        ${!seriesList.some(s => String(s.category_key || '').toUpperCase() === 'METRO_WEEKLY_AUDIT') ? `<option value="METRO_WEEKLY_AUDIT" ${selected.series_key === 'METRO_WEEKLY_AUDIT' ? 'selected' : ''}>Metropolitan City Weekly Audit (METRO_WEEKLY_AUDIT)</option>` : ''}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label class="block text-[11px] font-bold text-gray-300 mb-1">What This Design Is For (Purpose &amp; Editorial Use)</label>
+                    <textarea id="dcPurpose" rows="2" class="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-xs text-white focus:border-orange-500 outline-none" placeholder="Describe exactly which posts use this design and when...">${esc(selected.purpose || '')}</textarea>
+                  </div>
+
+                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div>
+                      <label class="block text-[11px] font-bold text-gray-300 mb-1">Canvas Format</label>
+                      <select id="dcFormat" class="w-full px-2.5 py-2 rounded-xl bg-black/60 border border-white/15 text-xs text-white outline-none">
+                        ${['1080x1350 (4:5 IG Carousel)', '1080x1080 (1:1 Square)', '1080x1920 (9:16 Reel/Story)'].map(fmt => `<option value="${fmt}" ${selected.format === fmt ? 'selected' : ''}>${fmt}</option>`).join('')}
+                      </select>
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-bold text-gray-300 mb-1">Slides</label>
+                      <input id="dcSlides" type="number" min="1" max="20" value="${Number(selected.slides_count) || 6}" class="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-xs text-white outline-none" />
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-bold text-gray-300 mb-1">Background Hex</label>
+                      <input id="dcBg" type="color" value="${esc(selected.bg_color || '#050507')}" class="w-full h-9 rounded-xl bg-black/40 border border-white/15 cursor-pointer" />
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-bold text-gray-300 mb-1">Accent Hex</label>
+                      <input id="dcAccent" type="color" value="${esc(selected.accent_color || '#FF5500')}" class="w-full h-9 rounded-xl bg-black/40 border border-white/15 cursor-pointer" />
+                    </div>
+                  </div>
+
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label class="block text-[11px] font-bold text-gray-300 mb-1">Typography / Fonts</label>
+                      <input id="dcFont" type="text" value="${esc(selected.font_family || '')}" class="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-xs text-white outline-none" placeholder="e.g. Anton / Inter Bold" />
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-bold text-gray-300 mb-1">Canva Design Link (optional)</label>
+                      <input id="dcCanvaUrl" type="url" value="${esc(selected.canva_url || '')}" class="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-xs text-white outline-none" placeholder="https://www.canva.com/design/..." />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label class="block text-[11px] font-bold text-gray-300 mb-1">Slide-by-Slide Layout Notes</label>
+                    <textarea id="dcSlidePlan" rows="2" class="w-full px-3 py-2 rounded-xl bg-black/40 border border-white/15 text-xs text-white outline-none" placeholder="Slide 1 Cover, Slides 2-5 Cards, Slide 6 Summary...">${esc(selected.slide_plan || '')}</textarea>
+                  </div>
+
+                  <!-- PDF Design Source Upload (Canva PDF Export) -->
+                  <div class="rounded-2xl p-4 bg-purple-500/10 border border-purple-500/30 space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div class="text-xs font-bold text-purple-200">📄 Canva PDF Design Source</div>
+                        <div class="text-[11px] text-gray-400">Export your design from Canva as PDF (Standard or Print) and upload it here—or paste a Drive/CDN PDF link.</div>
+                      </div>
+                      <label class="cursor-pointer px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition">
+                        Upload Canva PDF
+                        <input id="dcPdfFile" type="file" accept="application/pdf,.pdf" class="hidden" />
+                      </label>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <input id="dcPdfUrl" type="url" value="${esc(selected.pdf_url || '')}" class="flex-1 min-w-[220px] px-3 py-2 rounded-xl bg-black/50 border border-white/15 text-xs text-white outline-none" placeholder="Or paste hosted PDF URL (Google Drive / Cloudinary / URL)..." />
+                      ${(selected.pdf_data_url || selected.pdf_url) ? `<button id="dcClearPdfBtn" class="px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-rose-300 text-xs font-semibold border border-white/10">Remove PDF</button>` : ''}
+                    </div>
+                    ${selected.pdf_name ? `<div class="text-[11px] text-emerald-300 font-semibold">Attached PDF: ${esc(selected.pdf_name)}</div>` : ''}
+                    ${(selected.pdf_data_url || selected.pdf_url) ? `
+                      <div class="rounded-xl overflow-hidden border border-white/15 bg-black/60">
+                        <iframe src="${esc(selected.pdf_data_url || selected.pdf_url)}" class="w-full h-72" title="Canva PDF Design Preview"></iframe>
+                      </div>
+                    ` : ''}
+                  </div>
+
+                  <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+                    <button id="dcSaveSyncBtn" class="px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold transition">Save Design &amp; Sync Directly to Playbook + Live n8n</button>
+                    ${selected.canva_url ? `<a href="${esc(selected.canva_url)}" target="_blank" rel="noopener" class="px-3.5 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/30 text-xs font-bold">Open in Canva ↗</a>` : ''}
+                  </div>
+                </div>
+              ` : '<div class="glass rounded-2xl p-8 text-center text-gray-400 text-sm">Click "+ Add New Design" to create your first template.</div>'}
+            </div>
+          </div>
+        </div>
+      `;
+
+      // Select card
+      root.querySelectorAll('.dc-card').forEach(card => {
+        card.addEventListener('click', () => {
+          activeDesignCenterId = card.getAttribute('data-dc-id');
+          renderDesignCenter(root);
+        });
+      });
+
+      // Add new design
+      const addBtn = document.getElementById('dcAddNewBtn');
+      if (addBtn) {
+        addBtn.addEventListener('click', () => {
+          const id = 'des_' + Date.now();
+          designs.unshift({
+            id,
+            name: 'New Post Design',
+            purpose: 'Define what this design is for and which posts use it.',
+            series_key: seriesList[0] ? seriesList[0].category_key : 'CUSTOM_ADMIN',
+            format: '1080x1350 (4:5 IG Carousel)',
+            slides_count: 6,
+            bg_color: '#050507',
+            accent_color: '#FF5500',
+            font_family: 'Anton / Inter Bold',
+            canva_url: '',
+            pdf_name: '',
+            pdf_url: '',
+            pdf_data_url: '',
+            slide_plan: '',
+            updated_at: new Date().toISOString()
+          });
+          saveDesignLibrary(designs);
+          activeDesignCenterId = id;
+          renderDesignCenter(root);
+          showToast('New design template added — edit details or upload a Canva PDF!');
+        });
+      }
+
+      // PDF File Upload
+      const pdfInput = document.getElementById('dcPdfFile');
+      if (pdfInput && selected) {
+        pdfInput.addEventListener('change', (ev) => {
+          const file = ev.target.files && ev.target.files[0];
+          if (!file) return;
+          if (file.size > 4.5 * 1024 * 1024) {
+            showToast('PDF is over 4.5 MB — upload to Google Drive and paste the share link in the URL box for fastest sync.', true);
+            return;
+          }
+          const reader = new FileReader();
+          reader.onload = () => {
+            selected.pdf_name = file.name;
+            selected.pdf_data_url = String(reader.result || '');
+            selected.updated_at = new Date().toISOString();
+            saveDesignLibrary(designs);
+            renderDesignCenter(root);
+            showToast(`Canva PDF "${file.name}" attached as design source!`);
+          };
+          reader.readAsDataURL(file);
+        });
+      }
+
+      const clearPdfBtn = document.getElementById('dcClearPdfBtn');
+      if (clearPdfBtn && selected) {
+        clearPdfBtn.addEventListener('click', () => {
+          selected.pdf_name = '';
+          selected.pdf_url = '';
+          selected.pdf_data_url = '';
+          saveDesignLibrary(designs);
+          renderDesignCenter(root);
+          showToast('PDF source removed.');
+        });
+      }
+
+      const jumpStudioBtn = document.getElementById('dcJumpStudioBtn');
+      if (jumpStudioBtn) {
+        jumpStudioBtn.addEventListener('click', () => {
+          state.activeTab = 'design';
+          renderApp();
+        });
+      }
+
+      const delBtn = document.getElementById('dcDeleteBtn');
+      if (delBtn && selected) {
+        delBtn.addEventListener('click', () => {
+          if (!confirm(`Delete design "${selected.name}"?`)) return;
+          designs = designs.filter(d => d.id !== selected.id);
+          saveDesignLibrary(designs);
+          activeDesignCenterId = designs.length ? designs[0].id : null;
+          renderDesignCenter(root);
+          showToast('Design removed from Design Control Center.');
+        });
+      }
+
+      // Sync helper to Posts & Series Playbook + live n8n
+      const syncDesignToPlaybook = async (des) => {
+        const targetSer = (state.series || []).find(s => String(s.category_key || '').toUpperCase() === String(des.series_key || '').toUpperCase());
+        if (!targetSer) return false;
+        const designTag = `[Design: ${des.name}${des.pdf_name ? ' | PDF: ' + des.pdf_name : ''}${des.pdf_url ? ' | ' + des.pdf_url : ''}]`;
+        const cleanObj = String(targetSer.key_objectives || '').replace(/\s*\[Design:[^\]]*\]/g, '').trim();
+        const updated = Object.assign({}, targetSer, {
+          key_objectives: (cleanObj + ' ' + designTag).trim()
+        });
+        const res = await apiCall('series_save', updated);
+        if (res && res.ok && Array.isArray(res.series)) {
+          state.series = res.series;
+          return true;
+        }
+        return false;
+      };
+
+      const saveBtn = document.getElementById('dcSaveSyncBtn');
+      if (saveBtn && selected) {
+        saveBtn.addEventListener('click', async () => {
+          selected.name = (document.getElementById('dcName').value || '').trim() || 'Untitled Design';
+          selected.series_key = document.getElementById('dcSeriesKey').value || 'CUSTOM_ADMIN';
+          selected.purpose = (document.getElementById('dcPurpose').value || '').trim();
+          selected.format = document.getElementById('dcFormat').value || '1080x1350 (4:5 IG Carousel)';
+          selected.slides_count = Math.min(Math.max(Number(document.getElementById('dcSlides').value) || 6, 1), 20);
+          selected.bg_color = document.getElementById('dcBg').value || '#050507';
+          selected.accent_color = document.getElementById('dcAccent').value || '#FF5500';
+          selected.font_family = (document.getElementById('dcFont').value || '').trim();
+          selected.canva_url = (document.getElementById('dcCanvaUrl').value || '').trim();
+          selected.slide_plan = (document.getElementById('dcSlidePlan').value || '').trim();
+          selected.pdf_url = (document.getElementById('dcPdfUrl').value || '').trim();
+          if (selected.pdf_url && !selected.pdf_name) selected.pdf_name = 'Linked Canva PDF';
+          selected.updated_at = new Date().toISOString();
+          saveDesignLibrary(designs);
+
+          saveBtn.disabled = true;
+          saveBtn.textContent = 'Syncing to Playbook & Live n8n...';
+          try {
+            const synced = await syncDesignToPlaybook(selected);
+            showToast(synced
+              ? `Saved "${selected.name}" & synced directly to Posts & Series Playbook + live n8n!`
+              : `Saved "${selected.name}" in Design Control Center!`);
+            renderDesignCenter(root);
+          } catch (err) {
+            showToast('Saved locally; n8n sync note: ' + (err.message || err), true);
+          } finally {
+            saveBtn.disabled = false;
+          }
+        });
+      }
+
+      const syncAllBtn = document.getElementById('dcSyncAllBtn');
+      if (syncAllBtn) {
+        syncAllBtn.addEventListener('click', async () => {
+          syncAllBtn.disabled = true;
+          syncAllBtn.textContent = 'Syncing all designs...';
+          let syncedCount = 0;
+          try {
+            for (const d of designs) {
+              if (await syncDesignToPlaybook(d)) syncedCount++;
+            }
+            showToast(`Synced ${syncedCount} design(s) directly to Posts & Series Playbook & live n8n!`);
+          } finally {
+            syncAllBtn.disabled = false;
+            syncAllBtn.textContent = 'Sync All Designs to Playbook & n8n';
+          }
+        });
+      }
+    }
+
+function renderAdminQueue(root) {
+      const rawQueue = Array.isArray(state.adminQueue) ? state.adminQueue : [];
+      const queue = rawQueue.filter(item =>
+        userCanAccessSeries(currentUser, item.category || 'NEPAL_NEWS') &&
+        (!item.page_id || userCanAccessPage(currentUser, item.page_id))
+      );
+      const fmtNpt = (iso) => {
+        if (!iso) return 'Next Available Slot';
+        try {
+          return new Date(iso).toLocaleString('en-NP', { timeZone: 'Asia/Kathmandu', dateStyle: 'medium', timeStyle: 'short' }) + ' NPT';
+        } catch (e) { return iso; }
+      };
+      const badgeFor = (st) => {
+        if (st === 'POSTED_LIVE') return '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">POSTED LIVE</span>';
+        if (st === 'GOING_NEXT') return '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-500/20 text-orange-300 border border-orange-500/30">📌 GOING NEXT (#1)</span>';
+        if (st === 'SCHEDULED') return '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/30">🕒 SCHEDULED</span>';
+        return '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/10 text-gray-300">' + esc(st || 'QUEUED') + '</span>';
+      };
+
+      const pending = queue.filter(q => q.status !== 'POSTED_LIVE');
+      const posted = queue.filter(q => q.status === 'POSTED_LIVE');
+
+      root.innerHTML = `
+        <div class="space-y-5">
+          <div class="glass rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="text-base font-bold text-white">Admin Post Queue &amp; Live Schedule (${pending.length} Upcoming • ${posted.length} Posted)</h3>
+              <p class="text-xs text-gray-400 mt-0.5">Track every custom/admin post you added, see exact publish times (NPT), pin any post as "Go Next", or publish immediately with 1 click.</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button id="btn-aq-refresh" type="button" class="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white">↻ Refresh Queue</button>
+              <button id="btn-aq-new" type="button" class="px-3.5 py-2 rounded-xl accent-bg hover:bg-orange-600 text-xs font-semibold text-white">+ Add New Admin Post</button>
+            </div>
+          </div>
+
+          <div class="space-y-3">
+            ${!queue.length ? `
+              <div class="glass rounded-2xl p-8 text-center space-y-2">
+                <div class="text-sm font-semibold text-white">No admin posts in the queue yet.</div>
+                <p class="text-xs text-gray-400">Create a post in <strong>Custom / Admin Post</strong> and choose <strong>Post Now</strong>, <strong>Go Next</strong>, or <strong>Exact Date &amp; Time</strong>.</p>
+              </div>
+            ` : queue.map((item, idx) => `
+              <div class="glass rounded-2xl p-4 border ${item.status === 'GOING_NEXT' ? 'border-orange-500/40' : item.status === 'POSTED_LIVE' ? 'border-emerald-500/25 opacity-80' : 'border-white/10'} flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div class="flex items-start gap-3 min-w-0">
+                  ${item.image_url ? `<img src="${esc(item.image_url)}" alt="" class="w-14 h-16 rounded-xl object-cover border border-white/10 shrink-0" onerror="this.style.display='none'" />` : `<div class="w-14 h-16 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-xs text-gray-500 shrink-0">#${idx + 1}</div>`}
+                  <div class="min-w-0 space-y-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                      ${badgeFor(item.status)}
+                      <span class="text-[10px] font-mono text-gray-400">${esc(item.category || 'NEPAL_NEWS')}</span>
+                      <span class="text-[11px] font-semibold ${item.status === 'POSTED_LIVE' ? 'text-emerald-300' : 'text-sky-300'}">
+                        ${item.status === 'POSTED_LIVE' ? 'Published: ' + fmtNpt(item.posted_at) : item.schedule_mode === 'scheduled' ? 'Going at: ' + fmtNpt(item.scheduled_at) : 'Going: Next Available Slot'}
+                      </span>
+                    </div>
+                    <div class="text-sm font-bold text-white truncate">${esc(item.headline || 'Untitled Admin Post')}</div>
+                    <div class="text-xs text-gray-400 line-clamp-2">${esc(item.caption || item.summary || '')}</div>
+                    ${item.last_error ? `<div class="text-[11px] text-rose-300">Note: ${esc(item.last_error)}</div>` : ''}
+                    <div class="text-[10px] text-gray-500">Added by @${esc(item.created_by || 'admin')} • ${fmtNpt(item.created_at)}</div>
+                  </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 shrink-0">
+                  ${item.status !== 'POSTED_LIVE' ? `
+                    <button type="button" data-aq-postnow="${esc(item.id)}" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white">⚡ Post Now</button>
+                    <button type="button" data-aq-next="${esc(item.id)}" class="px-3 py-2 rounded-xl bg-orange-500/20 hover:bg-orange-500/30 border border-orange-500/40 text-xs font-semibold text-orange-200">📌 Go Next</button>
+                    <button type="button" data-aq-time="${esc(item.id)}" class="px-3 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-xs font-semibold text-sky-200">🕒 Set Time</button>
+                  ` : ''}
+                  <button type="button" data-aq-del="${esc(item.id)}" class="px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-xs font-semibold text-rose-300">Remove</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+
+      const loadQueue = async (silent) => {
+        const r = await apiCall('admin_queue_list', {});
+        if (r && r.ok && Array.isArray(r.queue)) {
+          state.adminQueue = r.queue;
+          saveState();
+          if (state.activeTab === 'admin_queue') renderAdminQueue(root);
+          if (!silent) showToast('Admin Post Queue synced (' + r.queue.length + ' items).', 'success');
+        }
+      };
+
+      document.getElementById('btn-aq-refresh')?.addEventListener('click', () => loadQueue(false));
+      document.getElementById('btn-aq-new')?.addEventListener('click', () => { state.activeTab = 'composer'; renderApp(); });
+
+      root.querySelectorAll('[data-aq-postnow]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const id = btn.getAttribute('data-aq-postnow');
+          if (!confirm('Publish this admin post live to Instagram right now?')) return;
+          btn.disabled = true; btn.textContent = 'Publishing...';
+          const r = await apiCall('admin_queue_post_now', { id, page_id: state.activePageId || 'page_mfz_main' });
+          if (!r || !r.ok) {
+            btn.disabled = false; btn.textContent = '⚡ Post Now';
+            return showToast((r && r.error) || 'Could not publish live.', 'error');
+          }
+          state.adminQueue = r.queue || [];
+          saveState();
+          showToast('⚡ Published live to Instagram!', 'success');
+          renderAdminQueue(root);
+        });
+      });
+
+      root.querySelectorAll('[data-aq-next]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const id = btn.getAttribute('data-aq-next');
+          const r = await apiCall('admin_queue_promote', { id });
+          if (r && r.ok) {
+            state.adminQueue = r.queue || [];
+            saveState();
+            showToast('📌 Pinned as #1 Going Next!', 'success');
+            renderAdminQueue(root);
+          }
+        });
+      });
+
+      root.querySelectorAll('[data-aq-time]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const id = btn.getAttribute('data-aq-time');
+          const picked = prompt('Enter exact date & time (YYYY-MM-DD HH:MM, e.g. 2026-12-18 19:30):');
+          if (!picked) return;
+          const d = new Date(picked.replace(' ', 'T'));
+          if (isNaN(d.getTime())) return showToast('Invalid date format. Use YYYY-MM-DD HH:MM.', 'error');
+          const r = await apiCall('admin_queue_promote', { id, scheduled_at: d.toISOString() });
+          if (r && r.ok) {
+            state.adminQueue = r.queue || [];
+            saveState();
+            showToast('🕒 Updated scheduled publish time!', 'success');
+            renderAdminQueue(root);
+          }
+        });
+      });
+
+      root.querySelectorAll('[data-aq-del]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const id = btn.getAttribute('data-aq-del');
+          const r = await apiCall('admin_queue_delete', { id });
+          if (r && r.ok) {
+            state.adminQueue = r.queue || [];
+            saveState();
+            showToast('Removed from Admin Post Queue.', 'success');
+            renderAdminQueue(root);
+          }
+        });
+      });
+
+      if (!state._adminQueueFetchedOnce && !state.demoMode && (state.authenticated || state.token)) {
+        state._adminQueueFetchedOnce = true;
+        loadQueue(true);
+      }
+    }
+
     function renderStrategyAudits(root) {
       const audits = Array.isArray(state.strategyAudits) ? state.strategyAudits : [];
       if (!selectedAuditId || !audits.some(a => a.id === selectedAuditId)) {
@@ -5483,6 +6998,48 @@
                   ${(activeAudit.next_actions || []).map(a => `<li>${esc(a)}</li>`).join('')}
                 </ol>
               </div>
+
+              ${(state.user?.role === 'super_admin' || hasTask('audit_ai_execute')) ? (() => {
+                const allSuggestions = [...(activeAudit.strategic_solutions || []), ...(activeAudit.next_actions || [])];
+                return `
+                <div class="p-5 rounded-2xl bg-gradient-to-br from-emerald-500/10 via-black/40 to-orange-500/10 border border-emerald-500/30 space-y-3">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div class="text-xs font-bold text-emerald-300 uppercase tracking-wider">⚡ Ask NVIDIA Nemotron to Execute This Audit ASAP</div>
+                      <p class="text-[11px] text-gray-300 mt-0.5">Select or edit Nemotron's suggestions below, add your own opinion/rules, and Nemotron will apply the changes directly to your live n8n newsroom.</p>
+                    </div>
+                    <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">RBAC: audit_ai_execute</span>
+                  </div>
+
+                  <div class="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                    ${allSuggestions.map((item, idx) => `
+                      <label class="flex items-start gap-2 p-2 rounded-lg bg-black/35 border border-white/5 hover:border-emerald-500/30 cursor-pointer">
+                        <input type="checkbox" class="audit-exec-chk mt-0.5 accent-emerald-500" data-idx="${idx}" value="${esc(item)}" checked />
+                        <span class="text-xs text-gray-200">${esc(item)}</span>
+                      </label>
+                    `).join('')}
+                  </div>
+
+                  <div>
+                    <label class="block text-[11px] font-semibold text-gray-300 mb-1">Edit Suggestions (Modify Anything Before Sending to Nemotron)</label>
+                    <textarea id="audit-exec-edited" rows="3" class="w-full bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-400">${esc(allSuggestions.map((s, i) => (i + 1) + '. ' + s).join('\n'))}</textarea>
+                  </div>
+
+                  <div>
+                    <label class="block text-[11px] font-semibold text-orange-300 mb-1">Your Opinion / Direct Override Instructions for Nemotron</label>
+                    <textarea id="audit-exec-opinion" rows="2" placeholder="e.g., Cut World News to 2 posts/day, boost Nepal Culture & Civic Initiatives, add a 5-slide Kathmandu Reels series, and require a debate question on every caption..." class="w-full bg-black/50 border border-orange-500/30 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-400"></textarea>
+                  </div>
+
+                  <div class="flex flex-wrap items-center gap-2">
+                    <button id="btn-audit-exec-nemotron" type="button" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white shadow-lg shadow-emerald-600/20">
+                      ⚡ Ask Nemotron to Apply Changes ASAP
+                    </button>
+                    <span id="audit-exec-status" class="text-[11px] text-gray-300"></span>
+                  </div>
+                  <div id="audit-exec-result" class="hidden p-3.5 rounded-xl bg-black/50 border border-emerald-500/30 text-xs text-gray-200 space-y-2"></div>
+                </div>
+                `;
+              })() : ''}
             `}
           </div>
         </div>
@@ -5532,6 +7089,58 @@
           if (mBtn) { mBtn.disabled = false; mBtn.textContent = 'Run Monthly Audit Now'; }
         }
       };
+
+            const execBtn = document.getElementById('btn-audit-exec-nemotron');
+      if (execBtn && activeAudit) {
+        document.querySelectorAll('.audit-exec-chk').forEach(chk => {
+          chk.addEventListener('change', () => {
+            const checked = Array.from(document.querySelectorAll('.audit-exec-chk:checked')).map((el, i) => (i + 1) + '. ' + el.value);
+            const ed = document.getElementById('audit-exec-edited');
+            if (ed) ed.value = checked.join('\n');
+          });
+        });
+        execBtn.addEventListener('click', async () => {
+          const selected_items = Array.from(document.querySelectorAll('.audit-exec-chk:checked')).map(el => el.value);
+          const edited_suggestions = document.getElementById('audit-exec-edited')?.value.trim() || '';
+          const user_opinion = document.getElementById('audit-exec-opinion')?.value.trim() || '';
+          const statusEl = document.getElementById('audit-exec-status');
+          const resBox = document.getElementById('audit-exec-result');
+          execBtn.disabled = true;
+          execBtn.textContent = '⏳ Nemotron Applying Changes Live...';
+          if (statusEl) statusEl.textContent = 'Connecting to NVIDIA Nemotron & updating live n8n workflow...';
+          try {
+            const r = await apiCall('audit_ai_execute', {
+              audit_id: activeAudit.id,
+              page_id: state.activePageId || 'page_mfz_main',
+              selected_items,
+              edited_suggestions,
+              user_opinion
+            });
+            if (!r || !r.ok) {
+              if (statusEl) statusEl.textContent = '';
+              showToast((r && r.error) || 'Nemotron could not apply changes.', 'error');
+              return;
+            }
+            if (Array.isArray(r.series)) state.series = r.series;
+            saveState();
+            const ex = r.execution || {};
+            if (statusEl) statusEl.textContent = '✅ Applied live via ' + (ex.ai_model || 'NVIDIA Nemotron') + ' & backed up to Google Sheets!';
+            if (resBox) {
+              resBox.classList.remove('hidden');
+              resBox.innerHTML = `
+                <div class="font-bold text-emerald-300">✅ Nemotron Applied Changes Live (${ex.series_updated || 0} series updated, ${ex.series_created || 0} created)</div>
+                <div class="text-gray-200">${esc(ex.summary || '')}</div>
+                ${(ex.applied_changes || []).length ? `<ul class="list-disc pl-4 text-gray-300 space-y-1">${ex.applied_changes.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}
+                ${(ex.editorial_directives || []).length ? `<div class="pt-1 border-t border-white/10"><div class="text-[11px] font-bold text-orange-300 mb-1">Active Newsroom Directives Saved:</div><ul class="list-disc pl-4 text-gray-300 space-y-0.5">${ex.editorial_directives.map(d => `<li>${esc(d)}</li>`).join('')}</ul></div>` : ''}
+              `;
+            }
+            showToast('⚡ Nemotron applied your audit changes live to n8n!', 'success');
+          } finally {
+            execBtn.disabled = false;
+            execBtn.textContent = '⚡ Ask Nemotron to Apply Changes ASAP';
+          }
+        });
+      }
 
       if (!state._auditsFetchedOnce && !state.demoMode && (state.authenticated || state.token)) {
         state._auditsFetchedOnce = true;
