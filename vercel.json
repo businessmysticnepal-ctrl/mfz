@@ -1,0 +1,5 @@
+{
+  "rewrites": [
+    { "source": "/api/mfz", "destination": "/api/mfz" }
+  ]
+}
