@@ -1,4 +1,9 @@
 {
+  "functions": {
+    "api/mfz.js": {
+      "maxDuration": 60
+    }
+  },
   "headers": [
     {
       "source": "/(.*)",

@@ -514,7 +514,10 @@
           ? 'bg-slate-900/95 border-blue-500/40 text-blue-100'
           : 'bg-emerald-950/95 border-emerald-500/40 text-emerald-100';
       el.className = `px-4 py-3 rounded-xl border text-xs font-medium shadow-xl transition-all ${colors}`;
-      el.textContent = msg;
+      const safeMsg = (msg === undefined || msg === null || String(msg).trim() === '')
+        ? (type === 'error' ? 'Request failed — please check server connection or API response.' : 'Done')
+        : String(msg);
+      el.textContent = safeMsg;
       wrap.appendChild(el);
       setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 250); }, 3400);
     }
@@ -558,8 +561,14 @@
     }
 
     const _mfzParamApi = (typeof window !== 'undefined') ? (new URLSearchParams(window.location.search).get('api') || '').trim() : '';
-    if (_mfzParamApi && /^https?:\/\//i.test(_mfzParamApi)) { try { localStorage.setItem('mfz_custom_backend_url', _mfzParamApi.replace(/\/+$/, '')); } catch(e) {} }
-    const LIVE_BACKEND_URL = (typeof window !== 'undefined' && window.MFZ_CONFIG && window.MFZ_CONFIG.API_URL) ? String(window.MFZ_CONFIG.API_URL).trim() : (_mfzParamApi || (typeof localStorage !== 'undefined' ? (localStorage.getItem('mfz_custom_backend_url') || '') : ''));
+    if (_mfzParamApi && /^https?:\/\//i.test(_mfzParamApi)) {
+      try { localStorage.setItem('mfz_custom_backend_url', _mfzParamApi.replace(/\/+$/, '')); } catch(e) {}
+    } else if (typeof window !== 'undefined' && window.location && /^https?:$/.test(window.location.protocol) && !/googleusercontent|sandbox|localhost|127\.0\.0\.1/i.test(window.location.hostname || '')) {
+      // On hosted domains (e.g. admin.mysticnepalstudios.com), always trust Vercel's N8N_WEBHOOK_URL via /api/mfz
+      // instead of letting a stale localStorage URL hijack post-login calls.
+      try { localStorage.removeItem('mfz_custom_backend_url'); } catch(e) {}
+    }
+    const LIVE_BACKEND_URL = (typeof window !== 'undefined' && window.MFZ_CONFIG && window.MFZ_CONFIG.API_URL) ? String(window.MFZ_CONFIG.API_URL).trim() : (_mfzParamApi || '');
 
     function resolveApiCandidates() {
       const candidates = [];
@@ -595,7 +604,7 @@
         && window.location.origin !== 'null';
       const isHostedDomain = hasHttpOrigin && !/googleusercontent|sandbox/i.test(window.location.hostname || '');
       const configuredEndpoint = String(state.endpoint || '').trim();
-      const migratedN8nUrl = /^https?:\/\//i.test(configuredEndpoint) ? configuredEndpoint : (LIVE_BACKEND_URL && /^https?:\/\//i.test(LIVE_BACKEND_URL) ? LIVE_BACKEND_URL : '');
+      const migratedN8nUrl = /^https?:\/\//i.test(configuredEndpoint) ? configuredEndpoint : (_mfzParamApi && /^https?:\/\//i.test(_mfzParamApi) ? _mfzParamApi : '');
 
       const attempts = [];
       if (isHostedDomain) {
@@ -680,6 +689,11 @@
       if (Array.isArray(res.audit) && res.audit.length) {
         state.auditLogs = res.audit;
       }
+      if (Array.isArray(res.strategy_audits)) {
+        state.strategyAudits = res.strategy_audits;
+      }
+      if (res.recovery_configured !== undefined) state.recoveryConfigured = Boolean(res.recovery_configured);
+      if (res.recovery_hint !== undefined) state.recoveryHint = res.recovery_hint;
       if (res.workflow_status) state.systemStatus = res.workflow_status;
       state.lastFullSyncAt = res.synced_at || new Date().toISOString();
       saveState();
@@ -1314,7 +1328,7 @@
         document.getElementById('btn-toggle-maint').addEventListener('click', async () => {
           const next = state.systemStatus === 'MAINTENANCE' ? 'ACTIVE' : 'MAINTENANCE';
           const res = await apiCall('maintenance_toggle', { status: next });
-          if (!res.ok) return showToast(res.error, 'error');
+          if (!res.ok) return showToast(res.error || 'Request failed — check server connection.', 'error');
           state.systemStatus = next;
           addLocalAudit(currentUser.username, 'WORKFLOW_CONTROL', 'Set status to ' + next);
           renderDashboard(root);
@@ -1323,7 +1337,7 @@
         });
         document.getElementById('btn-reset-cooldown').addEventListener('click', async () => {
           const res = await apiCall('maintenance_toggle', { status: state.systemStatus, resetCooldown: true });
-          if (!res.ok) return showToast(res.error, 'error');
+          if (!res.ok) return showToast(res.error || 'Request failed — check server connection.', 'error');
           state.cooldownRemainingMin = 0;
           addLocalAudit(currentUser.username, 'COOLDOWN_RESET', 'Cleared rate_limit_pause_until');
           showToast('Instagram rate-limit cooldown cleared');
@@ -1373,37 +1387,123 @@
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h3 class="text-sm font-bold text-white">🔑 API Keys Vault (Single Source of Truth)</h3>
-              <p class="text-xs text-gray-400 mt-1">Replace any key below and click Save — every node in n8n pulls the new key on the very next execution.</p>
+              <p class="text-xs text-gray-400 mt-1">Paste any new key and click its individual <strong>Save</strong> button (or <strong>Rotate &amp; Sync All</strong> below) — every n8n node uses the updated key immediately.</p>
             </div>
-            <span class="text-[11px] text-emerald-400 font-medium">Last synced: ${new Date(state.vaultSyncedAt).toLocaleTimeString()}</span>
+            <div class="flex items-center gap-2.5 shrink-0">
+              <span class="text-[11px] text-emerald-400 font-medium">Synced: ${new Date(state.vaultSyncedAt).toLocaleTimeString()}</span>
+              <button type="button" id="btn-vault-refresh" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-gray-200 font-medium">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Sync Status from n8n
+              </button>
+            </div>
           </div>
         </div>
 
         <form id="vault-form" class="glass rounded-2xl overflow-hidden">
           <div class="divide-y divide-white/10">
-            ${state.keys.map(k => `
-              <div class="p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:bg-white/[0.02]">
+            ${state.keys.map(k => {
+              const isConfigured = k.masked && !/not\s*set|empty|none/i.test(String(k.masked));
+              return `
+              <div class="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 hover:bg-white/[0.02]">
                 <div class="min-w-0">
-                  <div class="flex items-center gap-2">
+                  <div class="flex items-center gap-2 flex-wrap">
                     <code class="text-xs font-bold text-orange-300">${esc(k.key)}</code>
                     <span class="text-[10px] px-2 py-0.5 rounded bg-white/5 text-gray-400">${esc(k.category)}</span>
+                    <span class="text-[10px] px-2 py-0.5 rounded-full font-semibold ${isConfigured ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30' : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'}">${isConfigured ? 'Configured' : 'Not Set'}</span>
                   </div>
-                  <div class="text-xs text-gray-400 mt-0.5">${esc(k.label)} · Current: <span class="font-mono text-gray-300">${esc(k.masked)}</span></div>
+                  <div class="text-xs text-gray-400 mt-0.5">${esc(k.label)} · Current: <span class="font-mono text-gray-300">${esc(k.masked || 'Not Set')}</span></div>
                 </div>
-                <div class="w-full md:w-80 shrink-0">
-                  <input type="password" data-vault-key="${esc(k.key)}" placeholder="Paste new ${esc(k.key)} to rotate..." class="vault-input w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-500" />
+                <div class="w-full lg:w-[420px] shrink-0 flex items-center gap-2">
+                  <div class="relative flex-1">
+                    <input type="password" autocomplete="off" data-vault-key="${esc(k.key)}" placeholder="Paste new ${esc(k.key)}..." class="vault-input w-full bg-black/40 border border-white/10 rounded-xl pl-3 pr-9 py-2 text-xs text-white focus:outline-none focus:border-orange-500" />
+                    <button type="button" data-toggle-vis="${esc(k.key)}" title="Show / Hide" class="btn-vault-vis absolute right-2 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-white">
+                      <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+                    </button>
+                  </div>
+                  <button type="button" data-save-single-key="${esc(k.key)}" class="btn-vault-save-one shrink-0 px-3 py-2 rounded-xl bg-orange-500/20 hover:bg-orange-500/35 border border-orange-500/40 text-orange-200 text-xs font-semibold transition">
+                    Save
+                  </button>
                 </div>
               </div>
-            `).join('')}
+            `;
+            }).join('')}
           </div>
-          <div class="p-4 bg-black/30 border-t border-white/10 flex items-center justify-between">
-            <span class="text-[11px] text-gray-400">Blank fields keep their existing value untouched.</span>
-            <button type="submit" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl accent-bg hover:bg-orange-600 text-xs font-semibold text-white">
-              <i data-lucide="save" class="w-4 h-4"></i> Rotate &amp; Sync Keys to n8n
+          <div class="p-4 bg-black/30 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <span class="text-[11px] text-gray-400">Blank fields keep their existing value untouched. Keys are never stored in browser code.</span>
+            <button type="submit" id="btn-vault-save-all" class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl accent-bg hover:bg-orange-600 text-xs font-semibold text-white">
+              <i data-lucide="save" class="w-4 h-4"></i> Rotate &amp; Sync All Filled Keys to n8n
             </button>
           </div>
         </form>
       `;
+
+      async function commitVaultUpdates(updates, triggerBtn) {
+        const changedKeys = Object.keys(updates);
+        if (changedKeys.length === 0) {
+          showToast('Paste a new key value first before saving.', 'info');
+          return;
+        }
+        const origHtml = triggerBtn ? triggerBtn.innerHTML : '';
+        if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = 'Saving...'; }
+        try {
+          const res = await apiCall('vault_set', { keys: updates });
+          if (!res.ok) return showToast(res.error || 'Could not save key to n8n Vault.', 'error');
+          changedKeys.forEach(ck => {
+            const item = state.keys.find(x => x.key === ck);
+            if (item) {
+              const v = updates[ck];
+              item.masked = v.length > 10 ? v.slice(0, 6) + '...' + v.slice(-4) : '****';
+            }
+          });
+          state.vaultSyncedAt = new Date().toISOString();
+          addLocalAudit(currentUser.username, 'API_KEYS_UPDATED', 'Rotated: ' + changedKeys.join(', '));
+          saveState();
+          renderVault(root);
+          if (window.lucide) lucide.createIcons();
+          showToast('Saved & synced ' + changedKeys.join(', ') + ' live to n8n!');
+        } finally {
+          if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.innerHTML = origHtml; }
+        }
+      }
+
+      document.getElementById('btn-vault-refresh')?.addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        try {
+          const res = await apiCall('vault_list', {});
+          if (!res.ok) return showToast(res.error || 'Could not pull vault status from n8n.', 'error');
+          if (res.vault && typeof res.vault === 'object') {
+            state.keys.forEach(k => {
+              if (res.vault[k.key] !== undefined) k.masked = res.vault[k.key] || 'Not Set';
+            });
+            state.vaultSyncedAt = new Date().toISOString();
+            saveState();
+            renderVault(root);
+            if (window.lucide) lucide.createIcons();
+            showToast('Vault status synced live from n8n.');
+          }
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      root.querySelectorAll('.btn-vault-vis').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const kName = btn.getAttribute('data-toggle-vis');
+          const inp = root.querySelector(`.vault-input[data-vault-key="${CSS.escape(kName)}"]`);
+          if (!inp) return;
+          inp.type = inp.type === 'password' ? 'text' : 'password';
+        });
+      });
+
+      root.querySelectorAll('.btn-vault-save-one').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const kName = btn.getAttribute('data-save-single-key');
+          const inp = root.querySelector(`.vault-input[data-vault-key="${CSS.escape(kName)}"]`);
+          const val = inp ? inp.value.trim() : '';
+          if (!val) return showToast(`Paste a new value for ${kName} first.`, 'info');
+          await commitVaultUpdates({ [kName]: val }, btn);
+        });
+      });
 
       document.getElementById('vault-form').addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -1412,25 +1512,7 @@
           const val = inp.value.trim();
           if (val) updates[inp.getAttribute('data-vault-key')] = val;
         });
-        const changedKeys = Object.keys(updates);
-        if (changedKeys.length === 0) {
-          showToast('Paste at least one new key value to rotate', 'info');
-          return;
-        }
-        const res = await apiCall('vault_set', { keys: updates });
-        if (!res.ok) return showToast(res.error, 'error');
-        changedKeys.forEach(ck => {
-          const item = state.keys.find(x => x.key === ck);
-          if (item) {
-            const v = updates[ck];
-            item.masked = v.length > 10 ? v.slice(0, 6) + '...' + v.slice(-4) : '****';
-          }
-        });
-        state.vaultSyncedAt = new Date().toISOString();
-        addLocalAudit(currentUser.username, 'API_KEYS_UPDATED', 'Rotated: ' + changedKeys.join(', '));
-        renderVault(root);
-        if (window.lucide) lucide.createIcons();
-        showToast('Rotated & synced ' + changedKeys.length + ' key(s) live to n8n!');
+        await commitVaultUpdates(updates, document.getElementById('btn-vault-save-all'));
       });
     }
 
@@ -1501,10 +1583,16 @@
                       <span class="text-sm font-bold text-white">${esc(u.displayName)}</span>
                       <code class="text-[11px] px-2 py-0.5 rounded bg-white/5 text-gray-300">@${esc(u.username)}</code>
                       <span class="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full ${roleBadgeCls(u.role)}">${esc(u.role.replace('_', ' '))}</span>
+                      <span class="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full ${u.active !== false ? 'bg-emerald-500/15 text-emerald-300' : 'bg-red-500/20 text-red-300'}">${u.active !== false ? 'Active' : 'Suspended'}</span>
                     </div>
                     <div class="text-xs text-gray-400 mt-0.5">${esc(u.email || 'No email set')} · ${isSuper ? 'Owner (All ' + ALL_TASKS.length + ' Tasks)' : uTasks.length + ' / ' + ALL_TASKS.length + ' tasks granted'}</div>
                   </div>
                   <div class="flex flex-wrap items-center gap-2">
+                    ${canManageUsers ? `
+                      <button type="button" data-edit-user="${esc(u.id)}" class="btn-edit-user inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-500/15 hover:bg-orange-500/25 text-xs font-semibold text-orange-200 border border-orange-500/35">
+                        <i data-lucide="edit-3" class="w-3.5 h-3.5"></i> Edit / Reset Password
+                      </button>
+                    ` : ''}
                     ${canManageUsers && u.id !== 'usr_superadmin' && u.username !== 'mfz_founder_ceo' ? `
                       <select data-role-uid="${esc(u.id)}" class="user-role-select bg-[#11141e] border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-orange-500">
                         ${ALL_ROLES.map(r => `<option value="${r.value}" ${u.role === r.value ? 'selected' : ''}>${r.label}</option>`).join('')}
@@ -1723,6 +1811,148 @@
           state.activeTab = 'dashboard';
           renderShell();
           showToast('Previewing panel as @' + target.username + ' (' + target.tasks.length + ' tasks)', 'info');
+        });
+      });
+
+      // Edit User Profile, Username, Role, Status & Super Admin Password Reset
+      root.querySelectorAll('.btn-edit-user').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const uid = btn.getAttribute('data-edit-user');
+          const target = state.users.find(x => x.id === uid);
+          if (!target) return;
+          const isSelfFounder = target.username.toLowerCase() === currentUser.username.toLowerCase() && target.role === 'super_admin';
+          openModal(`
+            <div class="flex items-center justify-between mb-3">
+              <div>
+                <h3 class="text-base font-bold text-white">Edit User &amp; Reset Password</h3>
+                <p class="text-[11px] text-gray-400">Super Admin control — update name, login username, email, role, status, or reset password without deleting this account.</p>
+              </div>
+              <button type="button" onclick="closeModal()" class="text-gray-400 hover:text-white text-xs px-2 py-1">✕</button>
+            </div>
+            <form id="edit-user-form" class="space-y-3.5">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs text-gray-300 mb-1">Display Name *</label>
+                  <input id="eu-display-name" type="text" required value="${esc(target.displayName || '')}" class="w-full bg-black/45 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-500" />
+                </div>
+                <div>
+                  <label class="block text-xs text-gray-300 mb-1">Login Username *</label>
+                  <input id="eu-username" type="text" required minlength="3" value="${esc(target.username || '')}" class="w-full bg-black/45 border border-white/15 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-orange-500" />
+                </div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs text-gray-300 mb-1">Email Address</label>
+                  <input id="eu-email" type="email" value="${esc(target.email || '')}" placeholder="user@missionfromzero.org" class="w-full bg-black/45 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-500" />
+                </div>
+                <div>
+                  <label class="block text-xs text-gray-300 mb-1">Role</label>
+                  <select id="eu-role" ${isSelfFounder ? 'disabled' : ''} class="w-full bg-[#11141e] border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-500 ${isSelfFounder ? 'opacity-60' : ''}">
+                    ${ALL_ROLES.map(r => `<option value="${r.value}" ${target.role === r.value ? 'selected' : ''}>${r.label}</option>`).join('')}
+                  </select>
+                </div>
+              </div>
+              ${!isSelfFounder ? `
+                <label class="flex items-center gap-2.5 p-2.5 rounded-xl bg-white/[0.03] border border-white/10 cursor-pointer">
+                  <input id="eu-active" type="checkbox" ${target.active !== false ? 'checked' : ''} class="rounded accent-orange-500" />
+                  <span class="text-xs text-gray-200">Account Active <span class="text-[11px] text-gray-400">(uncheck to suspend login without deleting user history)</span></span>
+                </label>
+              ` : ''}
+              <div class="p-3.5 rounded-xl bg-orange-500/10 border border-orange-500/30 space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <label class="text-xs font-bold text-orange-300">Super Admin Password Reset (Optional)</label>
+                  <div class="flex items-center gap-1.5">
+                    <button type="button" id="btn-gen-pwd" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] text-white font-semibold">Generate Strong</button>
+                    <button type="button" id="btn-copy-pwd" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] text-gray-200">Copy</button>
+                  </div>
+                </div>
+                <div class="relative">
+                  <input id="eu-password" type="password" autocomplete="new-password" minlength="8" placeholder="Leave blank to keep current password (min 8 chars to reset)" class="w-full bg-black/50 border border-white/15 rounded-xl pl-3 pr-16 py-2 text-xs font-mono text-white focus:outline-none focus:border-orange-500" />
+                  <button type="button" id="btn-toggle-eu-pwd" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-gray-300 hover:text-white">Show</button>
+                </div>
+                <p class="text-[10px] text-gray-400">Resetting the password immediately updates n8n and revokes this user's old login sessions.</p>
+              </div>
+              <div class="flex justify-end gap-2 pt-2">
+                <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs text-gray-300">Cancel</button>
+                <button type="submit" id="btn-save-edit-user" class="px-5 py-2 rounded-xl accent-bg hover:bg-orange-600 text-xs font-semibold text-white">Save Changes to n8n</button>
+              </div>
+            </form>
+          `);
+
+          const pwdInp = document.getElementById('eu-password');
+          document.getElementById('btn-toggle-eu-pwd')?.addEventListener('click', (e) => {
+            const isPwd = pwdInp.type === 'password';
+            pwdInp.type = isPwd ? 'text' : 'password';
+            e.currentTarget.textContent = isPwd ? 'Hide' : 'Show';
+          });
+          document.getElementById('btn-gen-pwd')?.addEventListener('click', () => {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#$%&*';
+            let out = 'MFZ#';
+            for (let i = 0; i < 12; i++) out += chars[Math.floor(Math.random() * chars.length)];
+            pwdInp.value = out;
+            pwdInp.type = 'text';
+            const tbtn = document.getElementById('btn-toggle-eu-pwd');
+            if (tbtn) tbtn.textContent = 'Hide';
+          });
+          document.getElementById('btn-copy-pwd')?.addEventListener('click', async () => {
+            if (!pwdInp.value.trim()) return showToast('Enter or generate a password first.', 'info');
+            try { await navigator.clipboard.writeText(pwdInp.value.trim()); showToast('New password copied to clipboard!'); } catch (_) { showToast('Select and copy the password manually.', 'info'); }
+          });
+
+          document.getElementById('edit-user-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const newDisplayName = document.getElementById('eu-display-name').value.trim();
+            const newUsername = document.getElementById('eu-username').value.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
+            const newEmail = document.getElementById('eu-email').value.trim();
+            const newRole = isSelfFounder ? target.role : document.getElementById('eu-role').value;
+            const newActive = isSelfFounder ? true : Boolean(document.getElementById('eu-active')?.checked);
+            const newPassword = pwdInp.value.trim();
+            if (!newDisplayName || newUsername.length < 3) return showToast('Display Name and a valid Username (min 3 chars) are required.', 'error');
+            if (newPassword && newPassword.length < 8) return showToast('New password must be at least 8 characters.', 'error');
+
+            const saveBtn = document.getElementById('btn-save-edit-user');
+            saveBtn.disabled = true;
+            saveBtn.textContent = 'Saving...';
+            try {
+              const payload = {
+                user_id: target.id,
+                old_username: target.username,
+                username: newUsername,
+                display_name: newDisplayName,
+                displayName: newDisplayName,
+                email: newEmail,
+                role: newRole,
+                active: newActive,
+                permissions: newRole === 'super_admin' ? ALL_TASKS.map(t => t.key) : target.tasks,
+                tasks: newRole === 'super_admin' ? ALL_TASKS.map(t => t.key) : target.tasks,
+                allowed_pages: target.allowed_pages || ['*']
+              };
+              if (newPassword) payload.password = newPassword;
+              const res = await apiCall('user_save', payload);
+              if (!res.ok) return showToast(res.error || 'Could not update user in n8n.', 'error');
+              const prevUname = target.username;
+              target.username = newUsername;
+              target.displayName = newDisplayName;
+              target.email = newEmail;
+              target.role = newRole;
+              target.active = newActive;
+              if (newRole === 'super_admin') target.tasks = ALL_TASKS.map(t => t.key);
+              if (currentUser && currentUser.id === target.id) {
+                currentUser.username = newUsername;
+                currentUser.displayName = newDisplayName;
+                currentUser.email = newEmail;
+              }
+              addLocalAudit(currentUser.username, 'USER_UPDATED', `Updated @${prevUname}${prevUname !== newUsername ? ' -> @' + newUsername : ''}${newPassword ? ' (password reset)' : ''}`);
+              saveState();
+              closeModal();
+              renderUsers(root);
+              if (window.lucide) lucide.createIcons();
+              showToast(`Updated ${newDisplayName} (@${newUsername})${newPassword ? ' & reset password' : ''} live in n8n!`);
+            } finally {
+              saveBtn.disabled = false;
+              saveBtn.textContent = 'Save Changes to n8n';
+            }
+          });
         });
       });
 
@@ -2106,7 +2336,7 @@
       document.getElementById('design-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const res = await apiCall('design_set', { design: { ...d, schema_version: 'mfz_ig_v1', source: 'control_panel', updated_at: new Date().toISOString() } });
-        if (!res.ok) return showToast(res.error, 'error');
+        if (!res.ok) return showToast(res.error || 'Request failed — check server connection.', 'error');
         if (res.design) state.design = { ...N8N_CANONICAL_DESIGN, ...res.design };
         addLocalAudit(currentUser.username, 'DESIGN_UPDATED', `Synced 1:1 Instagram design to n8n (accent=${d.accentColor}, pillY=${d.pillY}, headY=${d.headlineY})`);
         saveState();
@@ -2428,7 +2658,7 @@
           tagLinks: tagParsed.links, tagHandles: tagParsed.handles,
           collaborators: collabParsed.handles, collaboratorLinks: collabParsed.links
         });
-        if (!res.ok) return showToast(res.error, 'error');
+        if (!res.ok) return showToast(res.error || 'Request failed — check server connection.', 'error');
         const resolvedTitle = (res.post && res.post.title) || title || (`Auto-Fetched from ${sourceUrl}`);
         state.customQueue.unshift({
           id: res.queuedId || ('admin-' + Date.now().toString(36)),
@@ -2607,7 +2837,7 @@
           scrimStrength: post.scrimStrength, verdict, feedbackNote, applyGlobally
         };
         const res = await apiCall('training_save', payload);
-        if (!res.ok) return showToast(res.error, 'error');
+        if (!res.ok) return showToast(res.error || 'Request failed — check server connection.', 'error');
         state.trainingRules.unshift({
           id: 'trn_' + Date.now().toString(36), ...payload,
           trainedBy: currentUser.username, trainedAt: new Date().toISOString()
@@ -4514,7 +4744,12 @@
 
           <div class="lg:col-span-7 glass rounded-2xl p-5">
             ${!activeSeries ? `<p class="text-xs text-gray-400">Select a series to edit its slides, past errors, mistakes not to repeat, and key objectives.</p>` : `
-              <h3 class="text-sm font-bold text-white mb-4">Edit Playbook: <span class="text-orange-400">${esc(activeSeries.name)}</span></h3>
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <h3 class="text-sm font-bold text-white">Edit Playbook: <span class="text-orange-400">${esc(activeSeries.name)}</span></h3>
+                <button type="button" id="btn-delete-series" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 text-xs font-semibold transition">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete Series
+                </button>
+              </div>
               <form id="series-edit-form" class="space-y-3.5">
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
@@ -4632,6 +4867,32 @@
           renderSeriesPlaybook(root);
           if (window.lucide) lucide.createIcons();
           showToast(`Series "${updated.name}" synced live to n8n & Google Sheets!`);
+        });
+      }
+
+      const delSerBtn = document.getElementById('btn-delete-series');
+      if (delSerBtn && activeSeries) {
+        delSerBtn.addEventListener('click', () => {
+          openModal(`
+            <h3 class="text-base font-bold text-white mb-2">Delete "${esc(activeSeries.name)}"?</h3>
+            <p class="text-xs text-gray-400 mb-5">This removes the <code class="text-orange-300">${esc(activeSeries.category_key)}</code> series playbook from the Control Panel and live n8n workflow.</p>
+            <div class="flex justify-end gap-2">
+              <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl bg-white/5 text-xs text-gray-300">Cancel</button>
+              <button type="button" id="confirm-del-series" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-xs font-semibold text-white">Delete Series</button>
+            </div>
+          `);
+          document.getElementById('confirm-del-series').addEventListener('click', async () => {
+            const res = await apiCall('series_delete', { id: activeSeries.id, category_key: activeSeries.category_key });
+            if (!res.ok) return showToast(res.error || 'Could not delete series from n8n.', 'error');
+            state.series = state.series.filter(s => s.id !== activeSeries.id);
+            editingSeriesId = state.series.length ? state.series[0].id : null;
+            addLocalAudit(currentUser.username, 'SERIES_DELETED', `Deleted series ${activeSeries.name} (${activeSeries.category_key})`);
+            saveState();
+            closeModal();
+            renderSeriesPlaybook(root);
+            if (window.lucide) lucide.createIcons();
+            showToast(`Deleted series "${activeSeries.name}" from Control Panel & n8n.`);
+          });
         });
       }
     }
@@ -5113,20 +5374,62 @@
         </div>
       `;
 
-      const runAudit = async (cadence, btnId) => {
-        const btn = document.getElementById(btnId);
-        btn.disabled = true; btn.textContent = 'Auditing Live IG...';
-        const res = await apiCall('strategy_audit_run', { cadence, page_id: state.activePageId });
-        btn.disabled = false; btn.textContent = cadence === 'monthly' ? 'Run Monthly Audit Now' : 'Run Weekly Audit Now';
-        if (!res.ok) return showToast(res.error || 'Audit failed.', 'error');
-        if (Array.isArray(res.audits)) state.strategyAudits = res.audits;
-        else if (res.audit) state.strategyAudits = [res.audit, ...(state.strategyAudits || [])];
-        selectedAuditId = res.audit?.id || state.strategyAudits[0]?.id;
-        saveState();
-        renderStrategyAudits(root);
-        if (window.lucide) lucide.createIcons();
-        showToast(`${cadence === 'monthly' ? 'Monthly' : 'Weekly'} strategy audit generated!`);
+      let auditStatusEl = document.getElementById('strategy-audit-status');
+      if (!auditStatusEl) {
+        auditStatusEl = document.createElement('div');
+        auditStatusEl.id = 'strategy-audit-status';
+        auditStatusEl.className = 'hidden mb-4 p-3 rounded-xl text-xs';
+        root.prepend(auditStatusEl);
+      }
+
+      const showAuditStatus = (msg, isErr) => {
+        auditStatusEl.className = isErr
+          ? 'mb-4 p-3 rounded-xl text-xs bg-red-500/15 border border-red-500/35 text-red-200'
+          : 'mb-4 p-3 rounded-xl text-xs bg-emerald-500/15 border border-emerald-500/35 text-emerald-200';
+        auditStatusEl.textContent = msg;
       };
+
+      const runAudit = async (cadence, btnId) => {
+        const wBtn = document.getElementById('btn-run-weekly-audit');
+        const mBtn = document.getElementById('btn-run-monthly-audit');
+        if (wBtn) wBtn.disabled = true;
+        if (mBtn) mBtn.disabled = true;
+        const btn = document.getElementById(btnId);
+        if (btn) btn.textContent = 'Auditing Live IG (15-30s)...';
+        showAuditStatus(`Running live ${cadence} Instagram + AI strategy audit. Please wait...`, false);
+        try {
+          const res = await apiCall('strategy_audit_run', { cadence, page_id: state.activePageId });
+          if (!res.ok) {
+            const errMsg = (res.error || 'Strategy audit failed.') + (res.requestId ? ` (Ref: ${res.requestId.slice(0, 8)})` : '');
+            showAuditStatus(errMsg, true);
+            return showToast(errMsg, 'error');
+          }
+          if (Array.isArray(res.audits)) state.strategyAudits = res.audits;
+          else if (res.audit) state.strategyAudits = [res.audit, ...(state.strategyAudits || [])];
+          selectedAuditId = res.audit?.id || state.strategyAudits[0]?.id;
+          saveState();
+          renderStrategyAudits(root);
+          if (window.lucide) lucide.createIcons();
+          showToast(`${cadence === 'monthly' ? 'Monthly' : 'Weekly'} strategy audit generated!`);
+        } finally {
+          if (wBtn) { wBtn.disabled = false; wBtn.textContent = 'Run Weekly Audit Now'; }
+          if (mBtn) { mBtn.disabled = false; mBtn.textContent = 'Run Monthly Audit Now'; }
+        }
+      };
+
+      if (!state._auditsFetchedOnce && !state.demoMode && (state.authenticated || state.token)) {
+        state._auditsFetchedOnce = true;
+        apiCall('strategy_audit_list', {}).then(r => {
+          if (r && r.ok && Array.isArray(r.audits)) {
+            state.strategyAudits = r.audits;
+            saveState();
+            if (state.activeTab === 'strategy') {
+              renderStrategyAudits(root);
+              if (window.lucide) lucide.createIcons();
+            }
+          }
+        }).catch(() => {});
+      }
 
       document.getElementById('btn-run-weekly-audit').addEventListener('click', () => runAudit('weekly', 'btn-run-weekly-audit'));
       document.getElementById('btn-run-monthly-audit').addEventListener('click', () => runAudit('monthly', 'btn-run-monthly-audit'));
@@ -5138,6 +5441,7 @@
       });
     }
 
+    let latestBlueprint = null;
     function renderAiArchitect(root) {
       const quickCmds = [
         'Start a new series of posts for Nepal Tech & Startups with 6 slides max daily 7 PM NPT',

@@ -279,7 +279,7 @@ module.exports = async (req, res) => {
   }
 
   // Forward to n8n with strict timeout & no blind redirects
-  const timeoutMs = LONG_TIMEOUT_ACTIONS.has(action) ? 28000 : 10000;
+  const timeoutMs = LONG_TIMEOUT_ACTIONS.has(action) ? 55000 : 12000;
   let upstreamStatus = 502;
   let upstreamText = '';
 
