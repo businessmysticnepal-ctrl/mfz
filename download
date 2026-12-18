@@ -1,0 +1,39 @@
+# ============================================================
+# Mission from Zero Control Panel — GitHub Secret Protection
+# ============================================================
+
+# Local backend URL & runtime config (NEVER commit)
+config.local.js
+config.local.json
+.env
+.env.*
+!.env.example
+
+# n8n backend router scripts & workflow backups (contain server secrets)
+*router*.js
+*workflow*.json
+*backup*.json
+*state_export*.json
+n8n_source_patches/
+vault_patches/
+
+# Keys, certificates, tokens & credentials
+*.key
+*.pem
+*.p12
+*.pfx
+*secret*
+*token*
+*credential*
+*.bak
+*.prev
+
+# Unobfuscated source (keep private, deploy hardened index.html only)
+*_src.html
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+node_modules/
