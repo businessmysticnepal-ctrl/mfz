@@ -101,6 +101,7 @@
             <span id="sidebar-conn-badge" class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">Demo</span>
           </div>
           <div id="sidebar-host-text" class="text-xs text-gray-200 truncate mt-1">/api/mfz (Protected Proxy)</div>
+          <div class="text-[10px] text-orange-300 font-semibold mt-1">Click to Switch / Add Workflow ↗</div>
         </button>
 
         <!-- Dynamic Nav Links (Filtered by Explicit CEO Task Grants) -->
@@ -1038,12 +1039,78 @@
             <input id="modal-demo-mode" type="checkbox" ${state.demoMode ? 'checked' : ''} class="rounded bg-gray-800 border-gray-600 text-orange-500" />
             <span>Interactive Preview Mode (local browser state)</span>
           </label>
+          <div class="p-3 rounded-xl bg-white/[0.03] border border-white/10 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-[11px] font-bold text-white">Saved n8n Workflows (Quick Switch)</div>
+              <button type="button" id="btn-reset-default-proxy" class="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-[10px] font-semibold text-emerald-300">Use Default Vercel Proxy (/api/mfz)</button>
+            </div>
+            <div id="saved-workflows-list" class="space-y-1.5 max-h-36 overflow-y-auto"></div>
+            <div class="flex gap-2 pt-1">
+              <input id="modal-new-wf-label" type="text" placeholder="Label (e.g. Mystic12 Backup or Reel Workflow)" class="flex-1 bg-black/40 border border-white/10 rounded-lg px-2.5 py-1.5 text-[11px] text-white focus:outline-none focus:border-orange-500" />
+              <button type="button" id="btn-add-saved-wf" class="px-3 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-500/35 text-[11px] font-semibold text-sky-200">+ Save Workflow</button>
+            </div>
+          </div>
           <div class="flex justify-end gap-2 pt-2">
             <button type="button" onclick="closeModal()" class="px-3.5 py-2 rounded-xl bg-white/5 text-xs text-gray-300 hover:bg-white/10">Cancel</button>
             <button type="button" id="btn-save-server" class="px-4 py-2 rounded-xl accent-bg text-xs font-semibold text-white hover:bg-orange-600">Switch Server &amp; Sync All</button>
           </div>
         </div>
       `);
+      if (!Array.isArray(state.savedWorkflows)) state.savedWorkflows = [];
+      const renderSavedWfs = () => {
+        const box = document.getElementById('saved-workflows-list');
+        if (!box) return;
+        if (!state.savedWorkflows.length) {
+          box.innerHTML = '<div class="text-[11px] text-gray-500">No extra workflows saved yet. Paste a workflow URL above, give it a label, and click + Save Workflow.</div>';
+          return;
+        }
+        box.innerHTML = state.savedWorkflows.map((w, i) => `
+          <div class="flex items-center justify-between gap-2 p-2 rounded-lg bg-black/35 border border-white/10">
+            <div class="min-w-0">
+              <div class="text-[11px] font-semibold text-white truncate">${esc(w.label)}</div>
+              <div class="text-[10px] font-mono text-gray-400 truncate">${esc(w.workflowUrl || w.webhookUrl)}</div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" data-use-wf="${i}" class="px-2 py-1 rounded bg-orange-500/20 hover:bg-orange-500/35 text-[10px] font-semibold text-orange-200">Select</button>
+              <button type="button" data-del-wf="${i}" class="px-2 py-1 rounded bg-red-500/15 hover:bg-red-500/30 text-[10px] text-red-300">✕</button>
+            </div>
+          </div>
+        `).join('');
+        box.querySelectorAll('[data-use-wf]').forEach(b => b.addEventListener('click', () => {
+          const item = state.savedWorkflows[Number(b.getAttribute('data-use-wf'))];
+          if (!item) return;
+          document.getElementById('modal-workflow-url').value = item.workflowUrl || item.webhookUrl;
+          document.getElementById('modal-workflow-url').dispatchEvent(new Event('input'));
+          showToast(`Selected "${item.label}" — click Switch Server & Sync All to activate.`, 'info');
+        }));
+        box.querySelectorAll('[data-del-wf]').forEach(b => b.addEventListener('click', () => {
+          state.savedWorkflows.splice(Number(b.getAttribute('data-del-wf')), 1);
+          saveState();
+          renderSavedWfs();
+        }));
+      };
+      renderSavedWfs();
+      document.getElementById('btn-add-saved-wf')?.addEventListener('click', () => {
+        const rawUrl = document.getElementById('modal-workflow-url').value.trim();
+        const label = document.getElementById('modal-new-wf-label').value.trim() || getHostFromUrl(rawUrl) || 'Custom Workflow';
+        if (!rawUrl) return showToast('Paste a workflow or webhook URL first.', 'info');
+        const p = parseN8nWorkflowUrl(rawUrl);
+        state.savedWorkflows.unshift({ label, workflowUrl: p ? p.workflowUrl : rawUrl, webhookUrl: p ? p.webhookUrl : rawUrl });
+        document.getElementById('modal-new-wf-label').value = '';
+        saveState();
+        renderSavedWfs();
+        showToast(`Saved "${label}" to quick-switch list!`);
+      });
+      document.getElementById('btn-reset-default-proxy')?.addEventListener('click', () => {
+        state.endpoint = '/api/mfz';
+        state.workflowUrl = '';
+        state.demoMode = false;
+        saveState();
+        closeModal();
+        renderShell();
+        showToast('Reset to default Vercel Proxy (/api/mfz) — syncing live...');
+        runFullSync(true);
+      });
       const wfInp = document.getElementById('modal-workflow-url');
       const prevEl = document.getElementById('modal-parsed-preview');
       const updatePrev = () => {
@@ -1234,6 +1301,7 @@
               ${(state.pages || []).map(p => `<option value="${esc(p.id)}" ${p.id === activePageObj.id ? 'selected' : ''}>${esc(p.name)} (${esc(p.handle || p.language || 'Page')})</option>`).join('')}
             </select>
             <button id="btn-dash-sync-pages" type="button" class="px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-xs font-semibold text-emerald-300 transition">Sync All Live</button>
+            ${currentUser.role === 'super_admin' && !originalSuperAdmin ? `<button id="btn-dash-switch-workflow" type="button" class="px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-xs font-semibold text-sky-200 transition">⇄ Switch / Add n8n Workflow</button>` : ''}
             <button type="button" data-jump="pages" class="px-3 py-2 rounded-xl accent-bg hover:bg-orange-600 text-xs font-semibold text-white transition">+ Sister Page</button>
           </div>
         </div>
@@ -1355,6 +1423,7 @@
           if (window.lucide) lucide.createIcons();
         });
       }
+      document.getElementById('btn-dash-switch-workflow')?.addEventListener('click', () => document.getElementById('btn-open-server-modal')?.click());
       const btnDashSync = document.getElementById('btn-dash-sync-pages');
       if (btnDashSync) {
         btnDashSync.addEventListener('click', async () => {
@@ -5303,6 +5372,7 @@
             </div>
           </div>
           <div class="flex flex-wrap gap-2">
+            <button id="btn-run-all-audit" type="button" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white shadow-lg shadow-emerald-600/20">Run Full All-Posts Audit</button>
             <button id="btn-run-weekly-audit" type="button" class="px-4 py-2 rounded-xl accent-bg hover:bg-orange-600 text-xs font-bold text-white shadow-lg shadow-orange-600/20">Run Weekly Audit Now</button>
             <button id="btn-run-monthly-audit" type="button" class="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-xs font-bold text-white shadow-lg shadow-purple-600/20">Run Monthly Audit Now</button>
           </div>
@@ -5363,8 +5433,52 @@
                 </div>
               </div>
 
+              ${Array.isArray(activeAudit.metrics?.topic_breakdown) && activeAudit.metrics.topic_breakdown.length ? `
+                <div class="p-4 rounded-xl bg-black/35 border border-white/10 space-y-3">
+                  <div class="flex items-center justify-between">
+                    <div class="text-xs font-bold text-sky-300 uppercase tracking-wider">Every Topic Audited (${activeAudit.metrics.topic_breakdown.length} Topics)</div>
+                    ${activeAudit.metrics.total_account_posts ? `<span class="text-[10px] text-gray-400">Account Media Scanned: ${Number(activeAudit.metrics.total_account_posts)}</span>` : ''}
+                  </div>
+                  <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs">
+                      <thead>
+                        <tr class="text-[10px] uppercase text-gray-400 border-b border-white/10">
+                          <th class="py-1.5 pr-3">Topic / Series</th>
+                          <th class="py-1.5 px-2">Posts</th>
+                          <th class="py-1.5 px-2">Avg Likes</th>
+                          <th class="py-1.5 px-2">Avg Comments</th>
+                        </tr>
+                      </thead>
+                      <tbody class="divide-y divide-white/5">
+                        ${activeAudit.metrics.topic_breakdown.map(t => `
+                          <tr>
+                            <td class="py-1.5 pr-3 font-medium text-white">${esc(t.topic)}</td>
+                            <td class="py-1.5 px-2 text-gray-300">${Number(t.posts)}</td>
+                            <td class="py-1.5 px-2 text-emerald-300">${Number(t.avg_likes)}</td>
+                            <td class="py-1.5 px-2 text-orange-300">${Number(t.avg_comments)}</td>
+                          </tr>
+                        `).join('')}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ` : ''}
+
+              ${Array.isArray(activeAudit.metrics?.top_posts) && activeAudit.metrics.top_posts.length ? `
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div class="p-3.5 rounded-xl bg-black/30 border border-white/10 space-y-1.5">
+                    <div class="text-[11px] font-bold text-emerald-300 uppercase">Top Performing Posts</div>
+                    ${activeAudit.metrics.top_posts.slice(0, 4).map(p => `<div class="text-[11px] text-gray-200 truncate">• ${esc(p.title || 'Post')} <span class="text-gray-400">(${p.likes}♥ ${p.comments}💬)</span></div>`).join('')}
+                  </div>
+                  <div class="p-3.5 rounded-xl bg-black/30 border border-white/10 space-y-1.5">
+                    <div class="text-[11px] font-bold text-amber-300 uppercase">Lowest Performing Posts</div>
+                    ${(activeAudit.metrics.bottom_posts || []).slice(0, 4).map(p => `<div class="text-[11px] text-gray-300 truncate">• ${esc(p.title || 'Post')} <span class="text-gray-400">(${p.likes}♥ ${p.comments}💬)</span></div>`).join('')}
+                  </div>
+                </div>
+              ` : ''}
+
               <div class="p-4 rounded-xl bg-orange-500/10 border border-orange-500/25 space-y-2">
-                <div class="text-xs font-bold text-orange-300 uppercase tracking-wider">Next ${activeAudit.cadence === 'monthly' ? '30-Day' : '7-Day'} Action Checklist</div>
+                <div class="text-xs font-bold text-orange-300 uppercase tracking-wider">Next ${activeAudit.cadence === 'all' ? 'Full-Account' : activeAudit.cadence === 'monthly' ? '30-Day' : '7-Day'} Action Checklist</div>
                 <ol class="space-y-1.5 text-xs text-gray-100 list-decimal pl-4">
                   ${(activeAudit.next_actions || []).map(a => `<li>${esc(a)}</li>`).join('')}
                 </ol>
@@ -5412,6 +5526,8 @@
           if (window.lucide) lucide.createIcons();
           showToast(`${cadence === 'monthly' ? 'Monthly' : 'Weekly'} strategy audit generated!`);
         } finally {
+          const aBtn = document.getElementById('btn-run-all-audit');
+          if (aBtn) { aBtn.disabled = false; aBtn.textContent = 'Run Full All-Posts Audit'; }
           if (wBtn) { wBtn.disabled = false; wBtn.textContent = 'Run Weekly Audit Now'; }
           if (mBtn) { mBtn.disabled = false; mBtn.textContent = 'Run Monthly Audit Now'; }
         }
@@ -5431,6 +5547,7 @@
         }).catch(() => {});
       }
 
+      document.getElementById('btn-run-all-audit')?.addEventListener('click', () => runAudit('all', 'btn-run-all-audit'));
       document.getElementById('btn-run-weekly-audit').addEventListener('click', () => runAudit('weekly', 'btn-run-weekly-audit'));
       document.getElementById('btn-run-monthly-audit').addEventListener('click', () => runAudit('monthly', 'btn-run-monthly-audit'));
       root.querySelectorAll('[data-select-audit]').forEach(btn => {
@@ -5526,16 +5643,28 @@
         });
       });
 
-      document.getElementById('architect-form').addEventListener('submit', (e) => {
+      document.getElementById('architect-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const promptText = document.getElementById('arch-prompt').value.trim();
         if (!promptText) return;
-        latestBlueprint = buildNemotronBlueprint(promptText);
-        state.architectHistory.unshift({ at: latestBlueprint.generatedAt, prompt: promptText, key: latestBlueprint.seriesPayload.category_key });
-        saveState();
-        renderAiArchitect(root);
-        if (window.lucide) lucide.createIcons();
-        showToast('Nemotron Blueprint generated — review and click Apply!');
+        const submitBtn = e.currentTarget.querySelector('button[type="submit"]');
+        if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Calling NVIDIA Nemotron...'; }
+        try {
+          const res = await apiCall('ai_architect_blueprint', { prompt: promptText, page_id: state.activePageId });
+          if (res.ok && res.blueprint && res.blueprint.seriesPayload) {
+            latestBlueprint = res.blueprint;
+            showToast(`Live NVIDIA Nemotron (${res.blueprint.model || '70B'}) blueprint generated!`);
+          } else {
+            latestBlueprint = buildNemotronBlueprint(promptText);
+            showToast(res.error ? `Nemotron API note: ${res.error} (used local fallback)` : 'Blueprint generated (local fallback)', 'info');
+          }
+          state.architectHistory.unshift({ at: latestBlueprint.generatedAt, prompt: promptText, key: latestBlueprint.seriesPayload.category_key });
+          saveState();
+          renderAiArchitect(root);
+          if (window.lucide) lucide.createIcons();
+        } finally {
+          if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Generate Blueprint'; }
+        }
       });
 
       document.getElementById('arch-open-migration')?.addEventListener('click', () => {
