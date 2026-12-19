@@ -16,12 +16,12 @@ const MAX_MEDIA_BYTES = 15 * 1024 * 1024; // 15 MB (for video_to_news uploads)
 const AUTH_ACTIONS = new Set(['login', 'recovery_reset', 'change_password', 'recovery_setup']);
 const WRITE_HEAVY_ACTIONS = new Set([
   'video_to_news', 'custom_post', 'post_republish', 'post_edit_save', 'post_delete',
-  'n8n_autonomous_edit', 'strategy_audit_run', 'user_save', 'user_delete', 'vault_set',
+  'n8n_autonomous_edit', 'strategy_audit_run', 'audit_ai_execute', 'ai_architect_blueprint', 'user_save', 'user_delete', 'vault_set',
   'page_save', 'page_ai_architect', 'series_save', 'design_set', 'state_import', 'n8n_config_save'
 ]);
 const LONG_TIMEOUT_ACTIONS = new Set([
   'video_to_news', 'custom_post', 'post_republish', 'n8n_autonomous_edit',
-  'strategy_audit_run', 'page_ai_architect', 'full_sync'
+  'strategy_audit_run', 'audit_ai_execute', 'ai_architect_blueprint', 'page_ai_architect', 'full_sync'
 ]);
 
 function setSecurityHeaders(res, requestId) {
